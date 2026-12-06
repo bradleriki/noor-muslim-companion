@@ -975,3 +975,21 @@ input, select {
   font-size: 11px; color: var(--ink-faint); padding: 6px 4px;
 }
 .scan-disclaimer { margin-left: 20px; margin-right: 20px; text-align: left; }
+
+/* ===================== Install / settings entry ===================== */
+.hdr-settings {
+  position: absolute; top: 18px; right: 16px;
+  width: 36px; height: 36px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--ink-faint); background: transparent;
+}
+.hdr-settings:hover { color: var(--emerald); }
+.install-banner {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; margin-bottom: 20px;
+  background: var(--paper); border: 1px solid var(--rule); border-left: 3px solid var(--gold);
+  border-radius: 2px;
+}
+.install-banner-text { flex: 1; text-align: left; font-size: 13px; color: var(--ink-soft); background: transparent; }
+.install-banner-text strong { color: var(--emerald); font-weight: 600; }
+.install-banner-close { color: var(--ink-faint); background: transparent; display: flex; }
