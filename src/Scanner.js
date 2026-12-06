@@ -190,10 +190,10 @@ export default function ScannerView() {
           </form>
           <p className="scan-small">
             This product isn't in Open Food Facts yet, so we can't read its ingredients.
-            Check the pack for a halal certification logo, or add the product at{' '}
-            <a href={`https://world.openfoodfacts.org/cgi/product.pl?type=search_or_add&code=${notFound}`} target="_blank" rel="noreferrer">openfoodfacts.org</a>{' '}
-            so it can be screened next time.
+            Check the pack for a halal certification logo, or add the product to Open Food Facts
+            so it can be screened next time — for you and everyone else.
           </p>
+          <OffButton code={notFound} isNew />
           <button className="btn-secondary" style={{ marginTop: 14 }} onClick={reset}>Scan another</button>
         </div>
       )}
@@ -636,6 +636,15 @@ function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, 
           </span>
         </div>
       )}
+      {analysis.source === 'manual' && !editing && (
+        <div className="off-share">
+          <div className="off-share-text">
+            <strong>Share them with everyone.</strong> Your ingredients are only saved on this phone.
+            Add them to Open Food Facts and every scan of this product will get them.
+          </div>
+          <OffButton code={product.code} text={manualEntry.text} />
+        </div>
+      )}
 
       {showForm && (
         <div className="scan-manual-ingredients">
@@ -695,6 +704,12 @@ function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, 
           <button className="scan-link" onClick={() => setEditing(true)}>Enter them from the pack</button>
         </p>
       )}
+      {analysis.source === 'none' && (
+        <div className="off-share">
+          <div className="off-share-text">Or add the ingredients to Open Food Facts so they show up for everyone.</div>
+          <OffButton code={product.code} />
+        </div>
+      )}
 
       <div className="scan-subhead">Source &amp; freshness</div>
       <ul className="scan-source">
@@ -719,13 +734,41 @@ function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, 
             ? <a href={product.link} target="_blank" rel="noreferrer">Manufacturer's product page <ExternalLink size={11} /></a>
             : <a href={`https://www.google.com/search?q=${searchQuery}`} target="_blank" rel="noreferrer">Search for {brand || 'the manufacturer'}'s halal status <ExternalLink size={11} /></a>}
         </li>
-        <li><a href={offUrl} target="_blank" rel="noreferrer">Correct or update this product on Open Food Facts <ExternalLink size={11} /></a></li>
       </ul>
+      <OffButton code={product.code} text={manualEntry ? manualEntry.text : ''} label="Update on Open Food Facts" />
 
       <div className="scan-result-actions">
         <button className="btn-primary" onClick={onRescan}><Camera size={14} /> Scan another</button>
         <button className="btn-secondary" onClick={onRefresh}><RefreshCw size={12} /> Refresh</button>
       </div>
+    </div>
+  );
+}
+
+// Opens the product on Open Food Facts (their app if installed on Android, otherwise
+// the website, where "Edit" lets you fill in ingredients and photos). If we have
+// ingredients the user typed, copy them first so they can paste straight in.
+function OffButton({ code, text = '', isNew = false, label }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { setCopied(false); }, [code]);
+  const url = isNew
+    ? `https://world.openfoodfacts.org/cgi/product.pl?type=search_or_add&code=${encodeURIComponent(code)}`
+    : `https://world.openfoodfacts.org/product/${encodeURIComponent(code)}`;
+  const onClick = () => {
+    if (!text || !navigator.clipboard) return;
+    navigator.clipboard.writeText(text).then(() => setCopied(true), () => {});
+  };
+  return (
+    <div className="off-btn-wrap">
+      <a className="btn-secondary off-btn" href={url} target="_blank" rel="noreferrer" onClick={onClick}>
+        <ExternalLink size={13} /> {label || (isNew ? 'Add this product on Open Food Facts' : text ? 'Copy ingredients & go to Open Food Facts' : 'Open on Open Food Facts')}
+      </a>
+      {copied && (
+        <div className="scan-small off-copied">
+          Ingredients copied. On Open Food Facts tap <strong>Edit</strong>, then paste them into the Ingredients box.
+          You'll need a free account.
+        </div>
+      )}
     </div>
   );
 }
