@@ -682,7 +682,7 @@ function SettingsView({ settings, setSettings, requestLocation }) {
         <div className="setting-row">
           <div>
             <div className="setting-label">Noor</div>
-            <div className="setting-desc">v1.2 · Built with care</div>
+            <div className="setting-desc">v1.3 · Built with care</div>
           </div>
           <Sparkles size={18} color="var(--gold)" />
         </div>

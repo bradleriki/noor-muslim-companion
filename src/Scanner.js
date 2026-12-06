@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Camera, CameraOff, Flashlight, Keyboard, History, ExternalLink, Image as ImageIcon, SwitchCamera, Pencil,
-  ChevronDown, ChevronUp, RefreshCw, ShieldCheck, Trash2, Info
+  ChevronDown, ChevronUp, RefreshCw, ShieldCheck, Trash2, Info, Users, Check, Flag
 } from 'lucide-react';
 import { findIngredients, verdict, LEVELS, STRICTNESS, INGREDIENTS } from './halalKnowledge';
 import { codeVariants, validGtin, upcEToUpcA } from './barcode';
 
 /* =============================================================
-   HALAL SCANNER (v1.1)
+   HALAL SCANNER (v1.3)
    - Live camera barcode scanning (native BarcodeDetector or ZXing-C++
      WebAssembly), rear camera, torch where supported; photo and manual
      entry as fallbacks
@@ -21,6 +21,8 @@ const STRICT_KEY = 'noor:strictness';
 const MAX_HISTORY = 30;
 const MANUAL_KEY = 'noor:manualIngredients';
 const MAX_MANUAL = 100;
+const DEVICE_KEY = 'noor:deviceId';
+const SHARE_KEY = 'noor:shareIngredients';
 
 const load = (k, fb) => { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : fb; } catch { return fb; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -60,6 +62,45 @@ async function fetchProduct(code) {
   return null;
 }
 
+/* ---------------- Community ingredient lists (Noor's own database) ----------------
+   Served by worker/index.js from Cloudflare D1. A phone is identified only by a random id. */
+function deviceId() {
+  let id = load(DEVICE_KEY, null);
+  if (!id) {
+    id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+      : Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+    save(DEVICE_KEY, id);
+  }
+  return id;
+}
+
+async function communityApi(path, body) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const r = await fetch(path, {
+      method: body ? 'POST' : 'GET',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: ctl.signal
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || !Array.isArray(d.entries)) throw new Error((d && d.error) || `HTTP ${r.status}`);
+    return d;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+const fetchCommunity = code => communityApi(`/api/community/${code}?device=${encodeURIComponent(deviceId())}`);
+const submitCommunity = (code, text, name) => communityApi(`/api/community/${code}`, { device: deviceId(), text, name });
+const voteCommunity = (code, entryId, kind) => communityApi(`/api/community/${code}/vote`, { device: deviceId(), entryId, kind });
+
+// Best community entry for this phone: the most confirmed one it hasn't reported.
+function topEntry(community) {
+  if (!community) return null;
+  return community.entries.find(e => !community.reported.includes(e.id)) || null;
+}
+
 export default function ScannerView() {
   const [mode, setMode] = useState('camera');     // camera | manual
   const [barcode, setBarcode] = useState('');
@@ -72,21 +113,48 @@ export default function ScannerView() {
   const [showHistory, setShowHistory] = useState(false);
   // Ingredients typed/pasted by the user, per barcode: { [code]: { text, at } }
   const [manual, setManual] = useState(() => load(MANUAL_KEY, {}));
+  const manualRef = useRef(manual);
+  manualRef.current = manual;
+  // Shared ingredient lists for the current product, from other Noor users.
+  const [community, setCommunity] = useState(null);
+  const [preferCommunity, setPreferCommunity] = useState(false);
+  const [share, setShare] = useState(() => load(SHARE_KEY, true));
+  const [shareError, setShareError] = useState(null);
 
+  useEffect(() => save(SHARE_KEY, share), [share]);
   useEffect(() => save(STRICT_KEY, strictness), [strictness]);
   useEffect(() => save(HISTORY_KEY, history), [history]);
   useEffect(() => save(MANUAL_KEY, manual), [manual]);
 
-  const saveManual = useCallback((code, text) => {
+  const saveManual = useCallback((code, text, extra = {}) => {
     setManual(m => {
       const next = { ...m };
-      if (text && text.trim()) next[code] = { text: text.trim(), at: Date.now() };
+      if (text && text.trim()) next[code] = { ...(m[code] || {}), text: text.trim(), at: Date.now(), shared: false, ...extra };
       else delete next[code];
       // Keep the newest entries only.
       const keys = Object.keys(next).sort((a, b) => next[b].at - next[a].at);
       keys.slice(MAX_MANUAL).forEach(k => delete next[k]);
       return next;
     });
+  }, []);
+
+  // Save what the user typed on this phone and, if sharing is on, in Noor's shared database.
+  const enterIngredients = useCallback((code, text, name = '', forceShare = false) => {
+    const shareIt = share || forceShare;
+    saveManual(code, text, name ? { name } : {});
+    setShareError(null);
+    if (!shareIt) return;
+    submitCommunity(code, text, name)
+      .then(d => {
+        setCommunity(d);
+        setManual(m => (m[code] && m[code].text === text.trim() ? { ...m, [code]: { ...m[code], shared: true } } : m));
+      })
+      .catch(e => setShareError(e.message || 'Could not share'));
+  }, [share, saveManual]);
+
+  const vote = useCallback(async (code, entryId, kind) => {
+    try { setCommunity(await voteCommunity(code, entryId, kind)); }
+    catch (e) { setShareError(e.message || 'Could not send'); }
   }, []);
 
   const lookup = useCallback(async (raw) => {
@@ -97,10 +165,22 @@ export default function ScannerView() {
     setError(null);
     setNotFound(null);
     setProduct(null);
+    setCommunity(null);
+    setPreferCommunity(false);
+    setShareError(null);
+    const communityP = fetchCommunity(code).catch(() => null);
     try {
       const hit = await fetchProduct(code);
-      if (!hit) { setNotFound(code); return; }
-      setProduct({ ...hit.product, code: hit.code, fetchedAt: Date.now() });
+      const comm = await communityP;
+      setCommunity(comm);
+      if (hit) {
+        setProduct({ ...hit.product, code: hit.code, fetchedAt: Date.now() });
+      } else if (manualRef.current[code] || topEntry(comm)) {
+        // Not in Open Food Facts, but entered on this phone or by other Noor users.
+        setProduct({ code, notInOff: true, fetchedAt: Date.now() });
+      } else {
+        setNotFound(code);
+      }
     } catch {
       setError('Network error — could not reach Open Food Facts. Check your connection and try again.');
     } finally {
@@ -110,7 +190,9 @@ export default function ScannerView() {
 
   // Analysis is derived, so changing strictness re-evaluates instantly.
   const manualEntry = product ? manual[product.code] : null;
-  const analysis = product ? analyze(product, strictness, manualEntry) : null;
+  const communityEntry = topEntry(community);
+  const communityName = community ? (community.entries.find(e => e.name) || {}).name : '';
+  const analysis = product ? analyze(product, strictness, manualEntry, communityEntry, preferCommunity, communityName) : null;
 
   // Record history per lookup, and again when the user enters ingredients.
   useEffect(() => {
@@ -120,9 +202,9 @@ export default function ScannerView() {
       ...h.filter(x => x.code !== product.code)
     ].slice(0, MAX_HISTORY));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [product, manualEntry && manualEntry.at]);
+  }, [product, manualEntry && manualEntry.at, communityEntry && communityEntry.id]);
 
-  const reset = () => { setProduct(null); setNotFound(null); setError(null); setBarcode(''); };
+  const reset = () => { setProduct(null); setNotFound(null); setError(null); setBarcode(''); setCommunity(null); setShareError(null); };
   const scanning = mode === 'camera' && !product && !loading && !notFound;
 
   return (
@@ -189,18 +271,34 @@ export default function ScannerView() {
             <button className="btn-primary" type="submit" disabled={loading}>Look up</button>
           </form>
           <p className="scan-small">
-            This product isn't in Open Food Facts yet, so we can't read its ingredients.
-            Check the pack for a halal certification logo, or add the product at{' '}
-            <a href={`https://world.openfoodfacts.org/cgi/product.pl?type=search_or_add&code=${notFound}`} target="_blank" rel="noreferrer">openfoodfacts.org</a>{' '}
-            so it can be screened next time.
+            Nobody has added this product to Open Food Facts or Noor yet. If the barcode is right, add it yourself
+            from the pack and Noor will check it now.
           </p>
+          <div className="scan-subhead">Add this product</div>
+          <ManualIngredientsForm
+            key={notFound}
+            withName
+            share={share}
+            onShareChange={setShare}
+            onSave={(text, name) => {
+              enterIngredients(notFound, text, name);
+              setProduct({ code: notFound, notInOff: true, fetchedAt: Date.now() });
+              setNotFound(null);
+            }}
+          />
           <button className="btn-secondary" style={{ marginTop: 14 }} onClick={reset}>Scan another</button>
         </div>
       )}
 
       {product && analysis && (
         <ResultCard product={product} analysis={analysis} strictness={strictness}
-          manualEntry={manualEntry} onSaveManual={text => saveManual(product.code, text)}
+          manualEntry={manualEntry}
+          onSaveManual={(text, forceShare) => enterIngredients(product.code, text, (manualEntry && manualEntry.name) || '', forceShare)}
+          onRemoveManual={() => saveManual(product.code, '')}
+          community={community} communityEntry={communityEntry}
+          onVote={(id, kind) => vote(product.code, id, kind)}
+          onPreferCommunity={setPreferCommunity}
+          share={share} onShareChange={setShare} shareError={shareError}
           onRescan={reset} onRefresh={() => lookup(product.code)} />
       )}
 
@@ -237,8 +335,8 @@ export default function ScannerView() {
 
       <div className="scan-disclaimer">
         <strong>Important:</strong> This is an automated screening tool and not a halal certification.
-        It reads the ingredient list from Open Food Facts, a volunteer-maintained database, which may be
-        incomplete or out of date. Ingredients can come from halal or non-halal sources, and recipes change.
+        It reads the ingredient list from Open Food Facts, a volunteer-maintained database, or from lists
+        entered by Noor users, either of which may be incomplete, out of date or wrong. Ingredients can come from halal or non-halal sources, and recipes change.
         Always check the pack for a recognised halal certification logo or ask the manufacturer.
         For matters of fiqh, consult a qualified scholar.
       </div>
@@ -247,10 +345,13 @@ export default function ScannerView() {
 }
 
 /* ---------------- Analysis ---------------- */
-function analyze(product, strictness, manualEntry) {
+function analyze(product, strictness, manualEntry, communityEntry, preferCommunity, communityName) {
   const offIngredients = product.ingredients_text_en || product.ingredients_text || '';
   const manualText = manualEntry && manualEntry.text;
-  const ingredients = manualText || offIngredients;
+  // Priority: what you typed > Open Food Facts > other Noor users (unless you chose theirs).
+  const useCommunity = !manualText && communityEntry && (!offIngredients || preferCommunity);
+  const communityText = useCommunity ? communityEntry.text : '';
+  const ingredients = manualText || communityText || offIngredients;
   const tags = product.ingredients_analysis_tags || [];
   const vegan = tags.includes('en:vegan');
   const vegetarian = tags.includes('en:vegetarian');
@@ -259,10 +360,14 @@ function analyze(product, strictness, manualEntry) {
   const findings = findIngredients(ingredients);
   const v = verdict(findings, { strictness, vegan, hasIngredients: !!ingredients.trim() });
   return {
-    name: product.product_name_en || product.product_name || 'Unnamed product',
+    name: product.product_name_en || product.product_name || (manualEntry && manualEntry.name)
+      || communityName || 'Unnamed product',
     ingredients,
-    source: manualText ? 'manual' : (offIngredients ? 'off' : 'none'),
-    nonEnglish: !manualText && !product.ingredients_text_en && !!product.ingredients_text,
+    source: manualText ? 'manual' : communityText ? 'community' : (offIngredients ? 'off' : 'none'),
+    // Noor users have a different list from Open Food Facts' one.
+    communityDiffers: !manualText && !useCommunity && !!communityEntry && !!offIngredients,
+    preferred: useCommunity && !!offIngredients,
+    nonEnglish: !manualText && !communityText && !product.ingredients_text_en && !!product.ingredients_text,
     vegan, vegetarian, halalLabel,
     v
   };
@@ -597,11 +702,15 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
 }
 
 /* ---------------- Result ---------------- */
-function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, onRescan, onRefresh }) {
+function ResultCard({
+  product, analysis, strictness, manualEntry, onSaveManual, onRemoveManual,
+  community, communityEntry, onVote, onPreferCommunity, share, onShareChange, shareError, onRescan, onRefresh
+}) {
   const { v } = analysis;
   const [editing, setEditing] = useState(false);
   const showForm = analysis.source === 'none' || editing;
   useEffect(() => { setEditing(false); }, [product.code]);
+  const others = community ? community.entries.filter(e => communityEntry && e.id !== communityEntry.id && !community.reported.includes(e.id)) : [];
   const findings = v.findings || [];
   const offUrl = `https://world.openfoodfacts.org/product/${product.code}`;
   const brand = (product.brands || '').split(',')[0].trim();
@@ -615,6 +724,7 @@ function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, 
         <div>
           <div className="scan-result-product">{analysis.name}</div>
           {product.brands && <div className="scan-result-brand">{product.brands}</div>}
+          {product.notInOff && <div className="scan-result-brand">Not in Open Food Facts</div>}
           <div className="scan-result-code">{product.code}</div>
         </div>
       </div>
@@ -630,12 +740,53 @@ function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, 
           <Pencil size={16} />
           <span>
             Checked using the ingredients <strong>you entered</strong> {timeAgo(manualEntry.at)}.{' '}
+            {manualEntry.shared
+              ? <>Shared anonymously with other Noor users. </>
+              : <>Saved on this phone only. </>}
             <button className="scan-link" onClick={() => setEditing(true)}>Edit</button>
             {' · '}
-            <button className="scan-link" onClick={() => onSaveManual('')}>Remove</button>
+            <button className="scan-link" onClick={onRemoveManual}>Remove</button>
+            {!manualEntry.shared && (
+              <>{' · '}<button className="scan-link" onClick={() => onSaveManual(manualEntry.text, true)}>Share</button></>
+            )}
           </span>
         </div>
       )}
+
+      {analysis.source === 'community' && !editing && communityEntry && (
+        <div className="scan-callout community">
+          <Users size={16} />
+          <div>
+            Ingredients <strong>entered by Noor users</strong>
+            {communityEntry.confirms > 1 ? <>, confirmed on <strong>{communityEntry.confirms} phones</strong></> : ' (1 phone so far)'},
+            last {timeAgo(communityEntry.updatedAt)}. Check them against the pack in your hand.
+            <div className="community-actions">
+              {community.confirmed === communityEntry.id
+                ? <span className="community-done"><Check size={13} /> You confirmed this</span>
+                : <button className="btn-secondary" onClick={() => onVote(communityEntry.id, 'confirm')}><Check size={13} /> Matches my pack</button>}
+              <button className="btn-secondary" onClick={() => onVote(communityEntry.id, 'report')}><Flag size={13} /> Report as wrong</button>
+            </div>
+            <div className="scan-small" style={{ marginTop: 8 }}>
+              Different on your pack?{' '}
+              <button className="scan-link" onClick={() => setEditing(true)}>Enter what yours says</button>
+              {analysis.preferred && <>{' · '}<button className="scan-link" onClick={() => onPreferCommunity(false)}>Use Open Food Facts' list</button></>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {analysis.communityDiffers && (
+        <div className="scan-callout community">
+          <Users size={16} />
+          <span>
+            Noor users entered a different ingredient list for this product
+            {communityEntry.confirms > 1 ? ` (confirmed on ${communityEntry.confirms} phones)` : ''}.{' '}
+            <button className="scan-link" onClick={() => onPreferCommunity(true)}>Check using theirs</button>
+          </span>
+        </div>
+      )}
+
+      {shareError && <div className="error" style={{ margin: '10px 0' }}>Couldn't reach Noor's shared database: {shareError}</div>}
 
       {showForm && (
         <div className="scan-manual-ingredients">
@@ -644,7 +795,9 @@ function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, 
           </div>
           <IngredientPhoto product={product} />
           <ManualIngredientsForm
-            initial={manualEntry ? manualEntry.text : (analysis.source === 'off' ? analysis.ingredients : '')}
+            initial={manualEntry ? manualEntry.text : (analysis.source !== 'none' ? analysis.ingredients : '')}
+            share={share}
+            onShareChange={onShareChange}
             onSave={text => { onSaveManual(text); setEditing(false); }}
             onCancel={analysis.source === 'none' ? null : () => setEditing(false)}
           />
@@ -683,6 +836,22 @@ function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, 
           <p>{analysis.ingredients}</p>
         </details>
       )}
+      {analysis.source === 'community' && others.length > 0 && (
+        <details className="scan-full-list">
+          <summary>{others.length} other version{others.length > 1 ? 's' : ''} entered by Noor users</summary>
+          {others.map(e => (
+            <div key={e.id} className="community-alt">
+              <p>{e.text}</p>
+              <div className="community-alt-meta">
+                {e.confirms} phone{e.confirms > 1 ? 's' : ''} · {timeAgo(e.updatedAt)}
+                {community.confirmed === e.id
+                  ? <span className="community-done"><Check size={12} /> You confirmed this</span>
+                  : <button className="scan-link" onClick={() => onVote(e.id, 'confirm')}>This matches my pack</button>}
+              </div>
+            </div>
+          ))}
+        </details>
+      )}
       {analysis.source !== 'none' && !showForm && product.image_ingredients_url && (
         <details className="scan-full-list">
           <summary>Ingredient photo from the pack</summary>
@@ -698,10 +867,13 @@ function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, 
 
       <div className="scan-subhead">Source &amp; freshness</div>
       <ul className="scan-source">
-        {analysis.source === 'manual'
-          ? <li>Ingredients <strong>entered by you</strong> {timeAgo(manualEntry.at)}; product details from <a href={offUrl} target="_blank" rel="noreferrer">Open Food Facts <ExternalLink size={11} /></a>.</li>
-          : <li>Ingredients from <a href={offUrl} target="_blank" rel="noreferrer">Open Food Facts <ExternalLink size={11} /></a>, a volunteer-maintained database.</li>}
-        {product.last_modified_t && (
+        {analysis.source === 'manual' && <li>Ingredients <strong>entered by you</strong> {timeAgo(manualEntry.at)}.</li>}
+        {analysis.source === 'community' && <li>Ingredients <strong>entered by Noor users</strong>; not checked by Noor or a certifier.</li>}
+        {analysis.source === 'off' && <li>Ingredients from <a href={offUrl} target="_blank" rel="noreferrer">Open Food Facts <ExternalLink size={11} /></a>, a volunteer-maintained database.</li>}
+        {product.notInOff
+          ? <li>This product isn't in Open Food Facts.</li>
+          : analysis.source !== 'off' && <li>Product details from <a href={offUrl} target="_blank" rel="noreferrer">Open Food Facts <ExternalLink size={11} /></a>.</li>}
+        {!product.notInOff && product.last_modified_t && (
           <li>Database entry last updated <strong>{timeAgo(product.last_modified_t * 1000)}</strong> ({new Date(product.last_modified_t * 1000).toLocaleDateString()}).</li>
         )}
         {typeof product.completeness === 'number' && (
@@ -719,7 +891,7 @@ function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, 
             ? <a href={product.link} target="_blank" rel="noreferrer">Manufacturer's product page <ExternalLink size={11} /></a>
             : <a href={`https://www.google.com/search?q=${searchQuery}`} target="_blank" rel="noreferrer">Search for {brand || 'the manufacturer'}'s halal status <ExternalLink size={11} /></a>}
         </li>
-        <li><a href={offUrl} target="_blank" rel="noreferrer">Correct or update this product on Open Food Facts <ExternalLink size={11} /></a></li>
+        {!product.notInOff && <li><a href={offUrl} target="_blank" rel="noreferrer">Correct or update this product on Open Food Facts <ExternalLink size={11} /></a></li>}
       </ul>
 
       <div className="scan-result-actions">
@@ -743,10 +915,21 @@ function IngredientPhoto({ product }) {
   );
 }
 
-function ManualIngredientsForm({ initial, onSave, onCancel }) {
+function ManualIngredientsForm({ initial, onSave, onCancel, withName, share, onShareChange }) {
   const [text, setText] = useState(initial || '');
+  const [name, setName] = useState('');
   return (
-    <form className="ing-form" onSubmit={e => { e.preventDefault(); if (text.trim()) onSave(text); }}>
+    <form className="ing-form" onSubmit={e => { e.preventDefault(); if (text.trim()) onSave(text, name.trim()); }}>
+      {withName && (
+        <input
+          className="surah-search ing-name-input"
+          value={name}
+          onChange={e => setName(e.target.value)}
+          maxLength={120}
+          placeholder="Product name (e.g. Woolworths Peach Slices)"
+          aria-label="Product name"
+        />
+      )}
       <textarea
         value={text}
         onChange={e => setText(e.target.value)}
@@ -757,8 +940,16 @@ function ManualIngredientsForm({ initial, onSave, onCancel }) {
       <p className="scan-small">
         <strong>Tip:</strong> you don't have to type it. Point your phone's camera at the ingredient list and copy the text
         (Samsung: tap the <strong>T</strong> button in the Camera app or use Google Lens; iPhone: Live Text), then paste it here.
-        It's saved on this phone for next time.
       </p>
+      {onShareChange && (
+        <label className="ing-share">
+          <input type="checkbox" checked={!!share} onChange={e => onShareChange(e.target.checked)} />
+          <span>
+            <strong>Share with other Noor users</strong> so this product works for everyone. Only the barcode
+            {withName ? ', name' : ''} and ingredients are sent, anonymously. Always saved on this phone too.
+          </span>
+        </label>
+      )}
       <div className="ing-form-actions">
         <button className="btn-primary" type="submit" disabled={!text.trim()}>Check ingredients</button>
         {onCancel && <button className="btn-secondary" type="button" onClick={onCancel}>Cancel</button>}

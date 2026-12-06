@@ -6,7 +6,7 @@
    - Quran.com / Aladhan API: network first, fall back to the last response
    Open Food Facts is not cached, so a scan always shows current data. */
 
-const VERSION = 'noor-v1.2';
+const VERSION = 'noor-v1.3';
 const SHELL = `${VERSION}-shell`;
 const RUNTIME = `${VERSION}-runtime`;
 const FONTS = 'noor-fonts';
@@ -64,6 +64,7 @@ self.addEventListener('fetch', event => {
   if (req.mode === 'navigate') {
     event.respondWith(networkFirst(req, SHELL, '/'));
   } else if (url.origin === self.location.origin) {
+    if (url.pathname.startsWith('/api/')) return; // live community data, never cached
     if (url.pathname.startsWith('/static/')) event.respondWith(cacheFirst(req, RUNTIME));
     else event.respondWith(networkFirst(req, RUNTIME));
   } else if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {

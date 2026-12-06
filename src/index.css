@@ -1024,3 +1024,15 @@ input, select {
 .ing-photo figcaption { font-size: 11px; color: var(--ink-faint); margin-top: 4px; }
 .scan-full-list .ing-photo { margin-top: 8px; }
 .scan-link { background: none; padding: 0; color: var(--emerald); text-decoration: underline; text-underline-offset: 2px; font-size: inherit; font-weight: 500; }
+
+/* Community ingredient lists */
+.scan-callout.community { align-items: flex-start; }
+.community-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.community-actions .btn-secondary { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; }
+.community-done { display: inline-flex; align-items: center; gap: 4px; color: var(--emerald); font-weight: 600; font-size: 12px; margin-right: 6px; }
+.community-alt { border-top: 1px solid rgba(13, 61, 46, 0.12); padding: 8px 0; }
+.community-alt p { margin: 0 0 6px; }
+.community-alt-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--ink-faint); }
+.ing-share { display: flex; gap: 10px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; margin: 4px 0 12px; cursor: pointer; }
+.ing-share input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--emerald); flex-shrink: 0; }
+.ing-name-input { margin-bottom: 10px; }
