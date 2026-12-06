@@ -1076,3 +1076,39 @@ input, select {
 .qm-stat-label { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
 .qm-note { font-size: 11.5px; color: var(--ink-faint); padding: 10px 8px 0; line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { .qm-route, .qm-you-pulse { animation: none; } }
+
+/* ===================== Prayers tab v2 ===================== */
+.prayer-hero { padding: 20px 22px 22px; }
+.prayer-hero-loc { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(244, 237, 224, 0.8); background: rgba(255, 255, 255, 0.08); border-radius: 999px; padding: 4px 10px; margin-bottom: 14px; position: relative; }
+.prayer-hero-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; position: relative; }
+.prayer-hero-time { font-family: 'Cormorant Garamond', serif; font-size: 40px; line-height: 1; }
+.prayer-hero-countdown { margin-top: 12px; font-size: 13px; color: rgba(244, 237, 224, 0.75); letter-spacing: 0.04em; position: relative; }
+.prayer-hero-countdown strong { font-family: 'Cormorant Garamond', serif; font-size: 22px; color: var(--gold-light); font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 4px; }
+
+.day-nav { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; gap: 8px; margin-bottom: 14px; }
+.day-nav-btn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--rule-strong); background: var(--paper); color: var(--emerald); display: flex; align-items: center; justify-content: center; }
+.day-nav-btn:disabled { opacity: 0.3; }
+.day-nav-title { text-align: center; }
+.day-nav-hijri { font-family: 'Cormorant Garamond', serif; font-size: 18px; line-height: 1.25; font-weight: 600; color: var(--emerald); }
+.day-nav-greg { font-size: 12px; color: var(--ink-soft); margin-top: 1px; }
+
+.prayer-row.v2 { grid-template-columns: 1fr auto 36px 34px; gap: 10px; padding: 12px 14px 12px 18px; }
+.prayer-row.v2.sunrise .prayer-row-name, .prayer-row.v2.sunrise .prayer-row-time { color: var(--ink-faint); font-size: 18px; }
+.prayer-row.v2.sunrise .prayer-row-arabic { color: var(--ink-faint); }
+.prayer-bell { width: 36px; height: 36px; border-radius: 50%; background: transparent; color: var(--ink-faint); display: flex; align-items: center; justify-content: center; padding: 0; }
+.prayer-bell.on { color: var(--gold-deep, var(--gold)); background: rgba(176, 141, 71, 0.12); }
+.prayer-tick { width: 28px; height: 28px; border-radius: 8px; border: 1.5px solid var(--rule-strong); background: var(--paper); color: var(--cream); display: flex; align-items: center; justify-content: center; padding: 0; justify-self: end; }
+.prayer-tick.on { background: var(--emerald); border-color: var(--emerald); }
+.prayer-tick:disabled { opacity: 0.35; }
+
+.tracker-card { background: var(--paper); border: 1px solid var(--rule); border-radius: 4px; padding: 14px 12px; margin-bottom: 24px; }
+.tracker-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.tracker-day { background: transparent; border-radius: 8px; padding: 6px 0; display: flex; flex-direction: column; align-items: center; gap: 5px; color: var(--ink-soft); }
+.tracker-day.sel { background: rgba(13, 61, 46, 0.07); }
+.tracker-dow { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; }
+.tracker-dots { display: flex; flex-direction: column; gap: 3px; }
+.tracker-dots span { width: 8px; height: 8px; border-radius: 50%; background: var(--rule-strong); }
+.tracker-dots span.on { background: var(--emerald); }
+.tracker-num { font-size: 12px; font-variant-numeric: tabular-nums; }
+.tracker-total { font-size: 12.5px; color: var(--ink-soft); margin-top: 10px; padding: 0 4px; line-height: 1.5; }
+.tracker-total strong { color: var(--emerald); font-size: 15px; }

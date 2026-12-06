@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState, useCallback, Suspense, lazy } from
 import {
   Compass, BookOpen, ScanLine, Home,
   MapPin, Bell, Globe, Sparkles, Download, Share, Smartphone, Check, X,
-  Settings as SettingsIcon
+  Settings as SettingsIcon, ChevronLeft, ChevronRight, BellOff
 } from 'lucide-react';
 import ScannerView from './Scanner';
 import {
@@ -40,7 +40,7 @@ const storage = {
 
 /* ---------------- Prayer times: monthly cache for offline use ---------------- */
 function monthKey(lat, lon, method, date) {
-  return `prayers:${lat.toFixed(2)},${lon.toFixed(2)}:${method}:${date.getFullYear()}-${date.getMonth() + 1}`;
+  return `prayers:${lat.toFixed(2)},${lon.toFixed(2)}:${method}:${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
 function cleanDay(day) {
@@ -73,6 +73,23 @@ function upcomingPrayers(lat, lon, method, days = 10) {
   return out;
 }
 
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const atTime = (date, hhmm) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, m);
+};
+
+// Prayer tracker: { 'YYYY-MM-DD': ['Fajr', 'Dhuhr', ...] }
+const PRAYED_KEY = 'prayed';
+function loadPrayed() { return storage.get(PRAYED_KEY, {}); }
+function savePrayed(map) {
+  const cutoff = dayKey(addDays(new Date(), -400));
+  const kept = {};
+  for (const [k, v] of Object.entries(map)) if (k >= cutoff && v.length) kept[k] = v;
+  storage.set(PRAYED_KEY, kept);
+}
+
 async function fetchPrayerMonth(lat, lon, method, date) {
   const key = monthKey(lat, lon, method, date);
   const cached = storage.get(key, null);
@@ -86,7 +103,7 @@ async function fetchPrayerMonth(lat, lon, method, date) {
     try {
       Object.keys(localStorage)
         .filter(k => k.startsWith('noor:prayers:') && k !== `noor:${key}`)
-        .sort().slice(0, -2)
+        .sort().slice(0, -3)
         .forEach(k => localStorage.removeItem(k));
     } catch {}
     storage.set(key, days);
@@ -206,8 +223,10 @@ export default function App() {
   useEffect(() => {
     if (!isNative || !settings.location) return;
     const { lat, lon } = settings.location;
-    syncPrayerNotifications(upcomingPrayers(lat, lon, settings.method), !!settings.notify).catch(() => {});
-  }, [settings.notify, settings.location, settings.method, prayerData, resumeTick]);
+    const muted = settings.mutedPrayers || [];
+    const list = upcomingPrayers(lat, lon, settings.method).filter(p => !muted.includes(p.key));
+    syncPrayerNotifications(list, !!settings.notify).catch(() => {});
+  }, [settings.notify, settings.mutedPrayers, settings.location, settings.method, prayerData, resumeTick]);
 
   /* ---------------- Location request ---------------- */
   const requestLocation = useCallback(() => {
@@ -299,6 +318,7 @@ export default function App() {
         {view === 'prayers' && (
           <PrayersView
             settings={settings}
+            setSettings={setSettings}
             prayerData={prayerData}
             nextPrayer={nextPrayer}
             loading={loadingPrayers}
@@ -424,8 +444,37 @@ function HomeView({ settings, requestLocation, prayerData, nextPrayer, loading, 
 /* =============================================================
    PRAYERS VIEW
    ============================================================= */
-function PrayersView({ settings, prayerData, nextPrayer, loading, error, requestLocation }) {
-  if (!settings.location) {
+function PrayersView({ settings, setSettings, prayerData, loading, error, requestLocation }) {
+  const [offset, setOffset] = useState(0);          // days from today
+  const [dayData, setDayData] = useState(null);
+  const [dayError, setDayError] = useState(null);
+  const [prayed, setPrayed] = useState(loadPrayed);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
+  useEffect(() => { savePrayed(prayed); }, [prayed]);
+
+  const today = useMemo(() => new Date(now.getFullYear(), now.getMonth(), now.getDate()), [now]);
+  const todayKey = dayKey(today);
+  const date = useMemo(() => addDays(today, offset), [today, offset]);
+  const loc = settings.location;
+
+  // Load the selected day (cached month, or download that month).
+  useEffect(() => {
+    if (!loc) return;
+    if (offset === 0) { setDayData(prayerData); setDayError(null); return; }
+    const cached = getCachedDay(loc.lat, loc.lon, settings.method, date);
+    if (cached) { setDayData(cached); setDayError(null); return; }
+    let alive = true;
+    setDayData(null);
+    fetchPrayerMonth(loc.lat, loc.lon, settings.method, date)
+      .then(days => { if (alive) { setDayData(days[date.getDate() - 1] || null); setDayError(null); } })
+      .catch(() => { if (alive) setDayError('Could not load prayer times for this day. Check your connection.'); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc, settings.method, offset, prayerData, todayKey]);
+
+  if (!loc) {
     return (
       <div className="error" style={{ background: 'transparent', border: 'none', color: 'var(--ink-soft)' }}>
         Please share your location first.
@@ -437,47 +486,175 @@ function PrayersView({ settings, prayerData, nextPrayer, loading, error, request
       </div>
     );
   }
-  if (loading) return <LoadingDots label="Loading prayer times" />;
-  if (error) return <div className="error">{error}</div>;
+  if (loading && !prayerData) return <LoadingDots label="Loading prayer times" />;
+  if (error && !prayerData) return <div className="error">{error}</div>;
   if (!prayerData) return null;
 
-  const timings = prayerData.timings;
+  // Next prayer and live countdown (today's times, then tomorrow's Fajr).
+  const tomorrow = getCachedDay(loc.lat, loc.lon, settings.method, addDays(today, 1));
+  let next = null;
+  for (const p of PRAYERS) {
+    const t = prayerData.timings[p.key];
+    if (t && atTime(today, t) > now) { next = { ...p, at: atTime(today, t) }; break; }
+  }
+  if (!next) {
+    const t = (tomorrow && tomorrow.timings.Fajr) || prayerData.timings.Fajr;
+    next = { ...PRAYERS[0], at: atTime(addDays(today, 1), t), tomorrow: true };
+  }
+  const secs = Math.max(0, Math.floor((next.at - now) / 1000));
+  const countdown = [Math.floor(secs / 3600), Math.floor(secs / 60) % 60, secs % 60]
+    .map((n, i) => (i ? String(n).padStart(2, '0') : String(n))).join(':');
+
+  const hijri = dayData?.date?.hijri;
+  const muted = settings.mutedPrayers || [];
+  const done = prayed[dayKey(date)] || [];
+  const isFuture = offset > 0;
+
+  const togglePrayed = key => setPrayed(m => {
+    const k = dayKey(date);
+    const list = m[k] || [];
+    return { ...m, [k]: list.includes(key) ? list.filter(x => x !== key) : [...list, key] };
+  });
+
+  const toggleBell = async key => {
+    if (!settings.notify) {
+      // First bell tap turns prayer notifications on (asks Android for permission).
+      const display = await requestNotificationPermission().catch(() => 'denied');
+      if (display !== 'granted') return;
+      setSettings(s => ({ ...s, notify: true, mutedPrayers: (s.mutedPrayers || []).filter(k => k !== key) }));
+      return;
+    }
+    setSettings(s => {
+      const m = s.mutedPrayers || [];
+      return { ...s, mutedPrayers: m.includes(key) ? m.filter(k => k !== key) : [...m, key] };
+    });
+  };
+
+  // Last 7 days for the tracker summary.
+  const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).map(d => ({
+    d, count: (prayed[dayKey(d)] || []).length
+  }));
+  const weekTotal = week.reduce((a, x) => a + x.count, 0);
+
+  const rows = [
+    PRAYERS[0],
+    { key: 'Sunrise', en: 'Sunrise', arabic: 'الشروق', sunrise: true },
+    ...PRAYERS.slice(1)
+  ];
+
   return (
     <div>
-      <div className="location-bar">
-        <MapPin size={12} />
-        {settings.locationName || `${settings.location.lat.toFixed(2)}, ${settings.location.lon.toFixed(2)}`}
+      <div className="prayer-now prayer-hero">
+        <div className="prayer-hero-loc">
+          <MapPin size={12} /> {settings.locationName || `${loc.lat.toFixed(2)}, ${loc.lon.toFixed(2)}`}
+        </div>
+        <div className="prayer-now-label">{next.tomorrow ? 'Next prayer · tomorrow' : 'Next prayer'}</div>
+        <div className="prayer-hero-row">
+          <div>
+            <div className="prayer-now-name">{next.en}</div>
+            <div className="prayer-now-arabic">{next.arabic}</div>
+          </div>
+          <div className="prayer-hero-time">{fmtTime12(`${next.at.getHours()}:${next.at.getMinutes()}`)}</div>
+        </div>
+        <div className="prayer-hero-countdown">in <strong>{countdown}</strong></div>
       </div>
 
-      <div className="section-label">Today's Prayers</div>
-      <div className="prayer-list">
-        {PRAYERS.map((p, i) => (
-          <div
-            key={p.key}
-            className={`prayer-row ${nextPrayer?.key === p.key && !nextPrayer.tomorrow ? 'active' : ''}`}
-          >
-            <div className="prayer-row-num">{['i', 'ii', 'iii', 'iv', 'v'][i]}</div>
-            <div>
-              <div className="prayer-row-name">{p.en}</div>
-              <div className="prayer-row-arabic">{p.arabic}</div>
-            </div>
-            <div className="prayer-row-time">{fmtTime12(timings[p.key])}</div>
+      <div className="day-nav">
+        <button className="day-nav-btn" onClick={() => setOffset(o => o - 1)} disabled={offset <= -30} aria-label="Previous day">
+          <ChevronLeft size={18} />
+        </button>
+        <div className="day-nav-title">
+          <div className="day-nav-hijri">
+            {hijri ? `${hijri.day} ${hijri.month.en} ${hijri.year} AH` : '…'}
           </div>
-        ))}
+          <div className="day-nav-greg">
+            {offset === 0 ? 'Today · ' : offset === 1 ? 'Tomorrow · ' : offset === -1 ? 'Yesterday · ' : ''}
+            {date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+          </div>
+        </div>
+        <button className="day-nav-btn" onClick={() => setOffset(o => o + 1)} disabled={offset >= 30} aria-label="Next day">
+          <ChevronRight size={18} />
+        </button>
+      </div>
+      {offset !== 0 && (
+        <div style={{ textAlign: 'center', marginTop: -8, marginBottom: 12 }}>
+          <button className="scan-link" onClick={() => setOffset(0)}>Back to today</button>
+        </div>
+      )}
+
+      {dayError && <div className="error">{dayError}</div>}
+      {!dayData && !dayError && <LoadingDots label="Loading prayer times" />}
+
+      {dayData && (
+        <div className="prayer-list">
+          {rows.map(p => {
+            const t = dayData.timings[p.key];
+            const isNext = offset === 0 && !next.tomorrow && next.key === p.key;
+            const bellOn = !!settings.notify && !muted.includes(p.key);
+            const ticked = done.includes(p.key);
+            return (
+              <div key={p.key} className={`prayer-row v2 ${isNext ? 'active' : ''} ${p.sunrise ? 'sunrise' : ''}`}>
+                <div>
+                  <div className="prayer-row-name">{p.en}</div>
+                  <div className="prayer-row-arabic">{p.arabic}</div>
+                </div>
+                <div className="prayer-row-time">{fmtTime12(t)}</div>
+                {isNative && !p.sunrise ? (
+                  <button className={`prayer-bell ${bellOn ? 'on' : ''}`} onClick={() => toggleBell(p.key)}
+                    aria-pressed={bellOn} aria-label={`${p.en} notification ${bellOn ? 'on' : 'off'}`}>
+                    {bellOn ? <Bell size={17} /> : <BellOff size={17} />}
+                  </button>
+                ) : <span />}
+                {!p.sunrise ? (
+                  <button className={`prayer-tick ${ticked ? 'on' : ''}`} onClick={() => togglePrayed(p.key)}
+                    disabled={isFuture} aria-pressed={ticked} aria-label={`Mark ${p.en} as prayed`}>
+                    {ticked && <Check size={15} strokeWidth={3} />}
+                  </button>
+                ) : <span />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="section-label">Prayer tracker</div>
+      <div className="tracker-card">
+        <div className="tracker-week">
+          {week.map(({ d, count }) => (
+            <button key={dayKey(d)} className={`tracker-day ${dayKey(d) === dayKey(date) ? 'sel' : ''}`}
+              onClick={() => setOffset(Math.round((d - today) / 86400000))}>
+              <div className="tracker-dow">{d.toLocaleDateString(undefined, { weekday: 'narrow' })}</div>
+              <div className="tracker-dots">
+                {[0, 1, 2, 3, 4].map(i => <span key={i} className={i < count ? 'on' : ''} />)}
+              </div>
+              <div className="tracker-num">{d.getDate()}</div>
+            </button>
+          ))}
+        </div>
+        <div className="tracker-total">
+          <strong>{weekTotal}</strong> of 35 prayers ticked in the last 7 days. Tick each prayer above once you've prayed it.
+        </div>
       </div>
 
-      <div className="section-label">Additional Times</div>
-      <div className="prayer-list">
-        {['Sunrise', 'Sunset', 'Midnight'].filter(k => timings[k]).map(k => (
-          <div key={k} className="prayer-row">
-            <div></div>
-            <div>
-              <div className="prayer-row-name" style={{ fontSize: 18, color: 'var(--ink-soft)' }}>{k}</div>
-            </div>
-            <div className="prayer-row-time" style={{ fontSize: 18 }}>{fmtTime12(timings[k])}</div>
+      {['Sunset', 'Midnight'].some(k => dayData?.timings?.[k]) && (
+        <>
+          <div className="section-label">Additional Times</div>
+          <div className="prayer-list">
+            {['Sunset', 'Midnight'].filter(k => dayData.timings[k]).map(k => (
+              <div key={k} className="prayer-row v2 sunrise">
+                <div><div className="prayer-row-name">{k}</div></div>
+                <div className="prayer-row-time">{fmtTime12(dayData.timings[k])}</div>
+                <span /><span />
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </>
+      )}
+      {!isNative && (
+        <p className="scan-small" style={{ textAlign: 'center', marginTop: 4 }}>
+          Prayer notifications with a bell for each prayer are available in the Noor Android app.
+        </p>
+      )}
     </div>
   );
 }
@@ -781,7 +958,7 @@ function PrayerNotifications({ settings, setSettings, requestLocation }) {
           <div>
             <div className="setting-label">Prayer time notifications</div>
             <div className="setting-desc">
-              {on ? 'A notification at the start of Fajr, Dhuhr, Asr, Maghrib and Isha' : 'Off'}
+              {on ? 'At the start of each prayer. Use the bells on the Prayers tab to choose which.' : 'Off'}
             </div>
           </div>
           <button className={on ? 'btn-primary' : 'btn-secondary'} onClick={toggle} aria-pressed={on}>
