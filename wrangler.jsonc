@@ -9,7 +9,7 @@
   "assets": {
     "directory": "build",
     "binding": "ASSETS",
-    // Only the community API runs code; everything else is served as static files.
+    // Only the API runs code; everything else is served as static files.
     "run_worker_first": ["/api/*"]
   },
   "d1_databases": [
@@ -18,6 +18,12 @@
       "database_name": "noor-community",
       "database_id": "e0e0f7c9-cdf7-46d5-a45a-d6d615b27734",
       "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "IMAGES",
+      "bucket_name": "noor-community-images"
     }
   ],
   "compatibility_flags": [
