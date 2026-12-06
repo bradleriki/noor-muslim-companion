@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { findIngredients, verdict, LEVELS, STRICTNESS, INGREDIENTS } from './halalKnowledge';
 import { codeVariants, validGtin, upcEToUpcA } from './barcode';
+import { isNative, API_ORIGIN, nativeScan } from './native';
 
 /* =============================================================
    HALAL SCANNER (v1.3)
@@ -78,7 +79,7 @@ async function communityApi(path, body) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 6000);
   try {
-    const r = await fetch(path, {
+    const r = await fetch(API_ORIGIN + path, {
       method: body ? 'POST' : 'GET',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -212,7 +213,9 @@ export default function ScannerView() {
       <div className="section-label" style={{ alignSelf: 'stretch' }}>Halal Check</div>
 
       {mode === 'camera' && !product && !notFound && (
-        <CameraScanner active={scanning} onDetected={lookup} onUnavailable={() => setMode('manual')} />
+        isNative
+          ? <NativeScanner active={scanning} onDetected={lookup} onManual={() => setMode('manual')} />
+          : <CameraScanner active={scanning} onDetected={lookup} onUnavailable={() => setMode('manual')} />
       )}
 
       {mode === 'manual' && !product && !notFound && (
@@ -371,6 +374,59 @@ function analyze(product, strictness, manualEntry, communityEntry, preferCommuni
     vegan, vegetarian, halalLabel,
     v
   };
+}
+
+/* ---------------- Android app: Google's barcode scanner ----------------
+   Opens automatically when the Scan tab is shown; closing it leaves a button to try again. */
+function NativeScanner({ active, onDetected, onManual }) {
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState(null);
+  const launched = useRef(false);
+
+  const start = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const codes = await nativeScan(setStatus);
+      if (codes) {
+        const code = codes.find(c => validGtin(c) || upcEToUpcA(c));
+        if (code) onDetected(code);
+        else setError("That doesn't look like a product barcode. Try the barcode with numbers underneath (EAN/UPC).");
+      }
+    } catch (e) {
+      setError((e && e.message) || 'The scanner could not start.');
+    } finally {
+      setBusy(false);
+      setStatus('');
+    }
+  }, [onDetected]);
+
+  useEffect(() => {
+    if (active && !launched.current) { launched.current = true; start(); }
+  }, [active, start]);
+
+  return (
+    <div className="native-scan">
+      <div className="scanner-frame">
+        <div className="scanner-frame-corner tl"></div>
+        <div className="scanner-frame-corner tr"></div>
+        <div className="scanner-frame-corner bl"></div>
+        <div className="scanner-frame-corner br"></div>
+        <Camera size={44} color="var(--gold)" />
+      </div>
+      <button className="btn-primary native-scan-btn" onClick={start} disabled={busy}>
+        <Camera size={16} /> {busy ? 'Scanning…' : 'Scan a barcode'}
+      </button>
+      {status && <div className="scan-status-line">{status}</div>}
+      {error && (
+        <div className="error" style={{ marginTop: 12 }}>
+          {error}{' '}
+          <button className="scan-link" onClick={onManual}>Type the barcode instead</button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /* ---------------- Camera ----------------

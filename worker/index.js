@@ -148,15 +148,31 @@ async function handleApi(request, env, url) {
   return json(await listEntries(env, code, body.device));
 }
 
+// The Android/iOS app loads its pages from https://localhost (Capacitor), so allow it.
+const APP_ORIGINS = ['https://localhost', 'capacitor://localhost', 'http://localhost'];
+
+function withCors(response, request) {
+  const origin = request.headers.get('Origin');
+  if (!origin || !APP_ORIGINS.includes(origin)) return response;
+  const r = new Response(response.body, response);
+  r.headers.set('Access-Control-Allow-Origin', origin);
+  r.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  r.headers.set('Access-Control-Allow-Headers', 'Content-Type');
+  r.headers.set('Access-Control-Max-Age', '86400');
+  r.headers.append('Vary', 'Origin');
+  return r;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
+      if (request.method === 'OPTIONS') return withCors(new Response(null, { status: 204 }), request);
       try {
-        return await handleApi(request, env, url);
+        return withCors(await handleApi(request, env, url), request);
       } catch (e) {
         console.error('api error', e && e.stack);
-        return json({ error: 'Server error' }, 500);
+        return withCors(json({ error: 'Server error' }, 500), request);
       }
     }
     return env.ASSETS.fetch(request);
