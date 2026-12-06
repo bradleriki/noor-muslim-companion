@@ -3,7 +3,7 @@ import {
   Camera, CameraOff, Flashlight, Keyboard, History, ExternalLink,
   ChevronDown, ChevronUp, RefreshCw, ShieldCheck, Trash2, Info
 } from 'lucide-react';
-import { findIngredients, verdict, LEVELS, STRICTNESS } from './halalKnowledge';
+import { findIngredients, verdict, LEVELS, STRICTNESS, INGREDIENTS } from './halalKnowledge';
 
 /* =============================================================
    HALAL SCANNER (v1.1)
@@ -397,7 +397,7 @@ function ResultCard({ product, analysis, strictness, onRescan, onRefresh }) {
         {typeof product.completeness === 'number' && (
           <li>Entry completeness: {Math.round(product.completeness * 100)}%.</li>
         )}
-        <li>Checked {timeAgo(product.fetchedAt)} against Noor's ingredient list (v1.1).</li>
+        <li>Checked {timeAgo(product.fetchedAt)} against Noor's list of {INGREDIENTS.length} ingredients of concern.</li>
       </ul>
 
       <div className="scan-subhead">Verify it yourself</div>
