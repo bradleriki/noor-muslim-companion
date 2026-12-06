@@ -262,6 +262,52 @@ function SurahReader({ surah, startVerse, surahs, onOpen, onBack }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [verses]);
 
+  // Lock screen / notification controls (Media Session API).
+  const [reciterName, setReciterName] = useState(prefs.reciter === 7 ? 'Mishary Rashid Alafasy' : '');
+  useEffect(() => {
+    let alive = true;
+    loadResources().then(([recs]) => {
+      const r = recs.find(x => x.id === prefs.reciter);
+      if (alive && r) setReciterName(r.reciter_name);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [prefs.reciter]);
+
+  const controls = useRef({});
+  useEffect(() => {
+    const ms = typeof navigator !== 'undefined' && navigator.mediaSession;
+    if (!ms || current == null || !verses || !verses[current]) return;
+    try {
+      ms.metadata = new window.MediaMetadata({
+        title: `${surah.name_simple} · Verse ${verses[current].n}`,
+        artist: reciterName || 'Quran recitation',
+        album: 'The Holy Quran · Noor',
+        artwork: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }
+        ]
+      });
+    } catch {}
+  }, [current, verses, surah.name_simple, reciterName]);
+  useEffect(() => {
+    const ms = typeof navigator !== 'undefined' && navigator.mediaSession;
+    if (ms) ms.playbackState = playing ? 'playing' : (current == null ? 'none' : 'paused');
+  }, [playing, current]);
+  useEffect(() => {
+    const ms = typeof navigator !== 'undefined' && navigator.mediaSession;
+    if (!ms) return;
+    const set = (action, fn) => { try { ms.setActionHandler(action, fn); } catch {} };
+    set('play', () => controls.current.play());
+    set('pause', () => controls.current.pause());
+    set('previoustrack', () => controls.current.step(-1));
+    set('nexttrack', () => controls.current.step(1));
+    set('stop', () => controls.current.pause());
+    return () => {
+      ['play', 'pause', 'previoustrack', 'nexttrack', 'stop'].forEach(a => set(a, null));
+      try { ms.metadata = null; ms.playbackState = 'none'; } catch {}
+    };
+  }, []);
+
   const togglePlay = () => {
     const a = audioRef.current;
     if (!a) return;
@@ -273,6 +319,11 @@ function SurahReader({ surah, startVerse, surahs, onOpen, onBack }) {
     if (!verses) return;
     const i = Math.min(verses.length - 1, Math.max(0, (current ?? topVerse - 1) + d));
     playIndex(i);
+  };
+  controls.current = {
+    play: () => { const a = audioRef.current; if (a && current != null && a.src) a.play().catch(() => {}); else togglePlay(); },
+    pause: () => { if (audioRef.current) audioRef.current.pause(); },
+    step
   };
   const cycleRepeat = () => setPrefs(p => ({ ...p, repeat: p.repeat === 'off' ? 'surah' : p.repeat === 'surah' ? 'verse' : 'off' }));
   const cycleSpeed = () => setPrefs(p => ({ ...p, speed: SPEEDS[(SPEEDS.indexOf(p.speed) + 1) % SPEEDS.length] || 1 }));
