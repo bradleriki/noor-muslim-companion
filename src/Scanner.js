@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
-  Camera, CameraOff, Flashlight, Keyboard, History, ExternalLink, Image as ImageIcon,
+  Camera, CameraOff, Flashlight, Keyboard, History, ExternalLink, Image as ImageIcon, SwitchCamera,
   ChevronDown, ChevronUp, RefreshCw, ShieldCheck, Trash2, Info
 } from 'lucide-react';
 import { findIngredients, verdict, LEVELS, STRICTNESS, INGREDIENTS } from './halalKnowledge';
@@ -301,6 +301,19 @@ async function decodeImageFile(file) {
   return code;
 }
 
+/* Lens choice. Recent iPhones expose virtual multi-lens cameras ("Back Triple Camera",
+   "Back Dual Wide Camera") that switch to the macro/ultra-wide lens up close, like the
+   Camera app. The plain "Back Camera" can't focus closer than ~20 cm. */
+const CAM_KEY = 'noor:camera';
+const PREFERRED_LENS = /triple|dual wide/i;
+const isBackCamera = d => /back|rear|environment|arrière|rück|trasera/i.test(d.label || '');
+const shortLens = label => (label || 'Camera').replace(/\(.*?\)/g, '').replace(/camera/i, '').trim() || 'Camera';
+
+function openStream(deviceId) {
+  const base = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } };
+  return navigator.mediaDevices.getUserMedia({ audio: false, video: { ...base, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+}
+
 function CameraScanner({ active, onDetected, onUnavailable }) {
   const videoRef = useRef(null);
   const trackRef = useRef(null);
@@ -311,6 +324,11 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
   const [torchAvailable, setTorchAvailable] = useState(false);
   const [photoMsg, setPhotoMsg] = useState('');
   const [slowHint, setSlowHint] = useState(false);
+  const [cameraId, setCameraId] = useState(() => (load(CAM_KEY, {}) || {}).deviceId || null);
+  const [cameras, setCameras] = useState([]);
+  const [lens, setLens] = useState({ id: null, label: '' });
+  const [zoomCaps, setZoomCaps] = useState(null);
+  const [zoom, setZoom] = useState(null);
 
   useEffect(() => {
     if (!active) return;
@@ -335,15 +353,37 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
       setState('starting');
       setSlowHint(false);
       try {
-        const [detector, s] = await Promise.all([
-          getDetector(),
-          navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
-          })
-        ]);
-        stream = s;
+        const detectorP = getDetector();
+        try {
+          stream = await openStream(cameraId);
+        } catch (e) {
+          if (!cameraId) throw e;
+          stream = await openStream(null); // saved lens no longer available
+        }
         if (cancelled) { stop(); return; }
+
+        // Labels are only available once permission is granted, so list cameras now.
+        let backs = [];
+        try {
+          const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+          backs = all.filter(isBackCamera);
+          if (!backs.length) backs = all;
+        } catch {}
+        let track = stream.getVideoTracks()[0];
+        const currentId = track.getSettings ? track.getSettings().deviceId : null;
+        if (!cameraId) {
+          const preferred = backs.find(d => PREFERRED_LENS.test(d.label));
+          if (preferred && preferred.deviceId && preferred.deviceId !== currentId) {
+            try {
+              const s2 = await openStream(preferred.deviceId);
+              stream.getTracks().forEach(t => t.stop());
+              stream = s2;
+              track = stream.getVideoTracks()[0];
+            } catch {}
+          }
+        }
+        if (cancelled) { stop(); return; }
+        setCameras(backs);
 
         const video = videoRef.current;
         video.setAttribute('playsinline', '');
@@ -351,14 +391,32 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
         video.muted = true;
         video.srcObject = stream;
         await video.play();
+        const detector = await detectorP;
+        if (cancelled) { stop(); return; }
 
-        const track = stream.getVideoTracks()[0];
         trackRef.current = track;
+        const settings = track.getSettings ? track.getSettings() : {};
+        const label = track.label || (backs.find(d => d.deviceId === settings.deviceId) || {}).label || '';
+        setLens({ id: settings.deviceId || null, label });
+
         const caps = (track.getCapabilities && track.getCapabilities()) || {};
         const advanced = [];
         if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) advanced.push({ focusMode: 'continuous' });
-        // A little zoom lets people hold the phone further back, where the lens can focus.
-        if (caps.zoom && caps.zoom.max >= 1.5) advanced.push({ zoom: Math.min(2, caps.zoom.max) });
+        if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+          // On virtual multi-lens cameras zoom 1 is the ultra-wide view and 2 the normal "1×"
+          // view, where the camera switches to macro automatically. Plain lenses start unzoomed.
+          const saved = load(CAM_KEY, {}) || {};
+          const wanted = saved.deviceId === settings.deviceId && saved.zoom
+            ? saved.zoom
+            : (PREFERRED_LENS.test(label) ? 2 : caps.zoom.min);
+          const z = Math.max(caps.zoom.min, Math.min(caps.zoom.max, wanted));
+          advanced.push({ zoom: z });
+          setZoomCaps({ min: caps.zoom.min, max: Math.min(caps.zoom.max, 6), step: caps.zoom.step || 0.1 });
+          setZoom(z);
+        } else {
+          setZoomCaps(null);
+          setZoom(null);
+        }
         if (advanced.length) track.applyConstraints({ advanced }).catch(() => {});
         setTorchAvailable(!!caps.torch);
         setState('live');
@@ -396,12 +454,28 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
 
     start();
     return () => { cancelled = true; stop(); setTorchOn(false); };
-  }, [active, onDetected]);
+  }, [active, onDetected, cameraId]);
 
   async function toggleTorch() {
     const t = trackRef.current;
     if (!t) return;
     try { await t.applyConstraints({ advanced: [{ torch: !torchOn }] }); setTorchOn(v => !v); } catch { setTorchAvailable(false); }
+  }
+
+  function nextLens() {
+    if (cameras.length < 2) return;
+    const i = cameras.findIndex(c => c.deviceId === lens.id);
+    const next = cameras[(i + 1) % cameras.length];
+    save(CAM_KEY, { deviceId: next.deviceId });
+    setCameraId(next.deviceId);
+  }
+
+  function changeZoom(e) {
+    const z = Number(e.target.value);
+    setZoom(z);
+    const t = trackRef.current;
+    if (t) t.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
+    save(CAM_KEY, { deviceId: lens.id, zoom: z });
   }
 
   async function onPhoto(e) {
@@ -444,10 +518,29 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
           </button>
         )}
       </div>
+
+      {state === 'live' && (cameras.length > 1 || zoomCaps) && (
+        <div className="scanner-controls">
+          {cameras.length > 1 && (
+            <button className="scanner-lens" onClick={nextLens} aria-label="Switch lens">
+              <SwitchCamera size={14} /> {shortLens(lens.label)}
+            </button>
+          )}
+          {zoomCaps && (
+            <label className="scanner-zoom">
+              <span>Zoom</span>
+              <input type="range" min={zoomCaps.min} max={zoomCaps.max} step={zoomCaps.step} value={zoom ?? zoomCaps.min} onChange={changeZoom} />
+            </label>
+          )}
+        </div>
+      )}
+
       <p className="scan-status-line">
         {state === 'starting' && 'Starting camera…'}
-        {state === 'live' && !slowHint && 'Point the camera at a barcode. Hold it level, 15–20 cm away.'}
-        {state === 'live' && slowHint && 'Not reading? Move a little further back so it\'s sharp, add light, or take a photo instead.'}
+        {state === 'live' && !slowHint && 'Hold the phone 20–30 cm from the barcode, level and steady. It doesn\'t need to fill the box.'}
+        {state === 'live' && slowHint && (cameras.length > 1
+          ? 'Still blurry? Tap the lens button to try another lens, move back a little, or take a photo instead.'
+          : 'Not reading? Move back a little so it\'s sharp, add light, or take a photo instead.')}
         {problem}
         {errDetail && state === 'error' && <small className="scan-err-detail">{errDetail}</small>}
       </p>
