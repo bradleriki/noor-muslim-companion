@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
+import { isNative } from './native';
 
 // Capture the install prompt early (it can fire before Settings is opened).
 window.addEventListener('beforeinstallprompt', e => {
@@ -11,7 +12,8 @@ window.addEventListener('beforeinstallprompt', e => {
 });
 
 // Service worker for offline use (production builds only).
-if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+// Not in the Android app, which already has every file bundled.
+if (!isNative && 'serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });

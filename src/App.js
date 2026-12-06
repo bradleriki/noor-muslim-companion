@@ -5,6 +5,10 @@ import {
   Settings as SettingsIcon
 } from 'lucide-react';
 import ScannerView from './Scanner';
+import {
+  isNative, syncPrayerNotifications, notificationStatus, requestNotificationPermission,
+  openExactAlarmSettings, sendTestNotification, onAppResume, onBackButton, exitApp
+} from './native';
 
 /* =============================================================
    NOOR — Muslim Companion
@@ -47,6 +51,24 @@ function cleanDay(day) {
 function getCachedDay(lat, lon, method, date) {
   const month = storage.get(monthKey(lat, lon, method, date), null);
   return month ? month[date.getDate() - 1] || null : null;
+}
+
+// Prayer times for the next `days` days from the monthly cache, as Date objects.
+function upcomingPrayers(lat, lon, method, days = 10) {
+  const out = [];
+  const start = new Date();
+  for (let i = 0; i < days; i++) {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    const day = getCachedDay(lat, lon, method, date);
+    if (!day) continue;
+    for (const p of PRAYERS) {
+      const t = day.timings && day.timings[p.key];
+      if (!t) continue;
+      const [h, m] = t.split(':').map(Number);
+      out.push({ ...p, at: new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, m) });
+    }
+  }
+  return out;
 }
 
 async function fetchPrayerMonth(lat, lon, method, date) {
@@ -166,6 +188,24 @@ export default function App() {
   const [prayerError, setPrayerError] = useState(null);
 
   useEffect(() => { storage.set('settings', settings); }, [settings]);
+
+  /* ---------------- Android app: prayer notifications, back button ---------------- */
+  const [resumeTick, setResumeTick] = useState(0);
+  useEffect(() => {
+    if (!isNative) return;
+    const handles = [
+      onAppResume(() => setResumeTick(t => t + 1)),
+      onBackButton(() => setView(v => { if (v === 'home') exitApp(); return 'home'; }))
+    ];
+    return () => handles.forEach(h => h.then(x => x.remove()).catch(() => {}));
+  }, []);
+
+  // Keep the next 10 days of prayer notifications scheduled (rescheduled each time the app opens).
+  useEffect(() => {
+    if (!isNative || !settings.location) return;
+    const { lat, lon } = settings.location;
+    syncPrayerNotifications(upcomingPrayers(lat, lon, settings.method), !!settings.notify).catch(() => {});
+  }, [settings.notify, settings.location, settings.method, prayerData, resumeTick]);
 
   /* ---------------- Location request ---------------- */
   const requestLocation = useCallback(() => {
@@ -328,7 +368,7 @@ function HomeView({ settings, requestLocation, prayerData, nextPrayer, loading, 
 
   return (
     <div>
-      <InstallBanner onOpenSettings={() => onNavigate('settings')} />
+      {!isNative && <InstallBanner onOpenSettings={() => onNavigate('settings')} />}
       {loading && <LoadingDots label="Calculating times" />}
       {error && <div className="error">{error}</div>}
 
@@ -675,7 +715,9 @@ function SettingsView({ settings, setSettings, requestLocation }) {
         </div>
       </div>
 
-      <InstallApp />
+      {isNative
+        ? <PrayerNotifications settings={settings} setSettings={setSettings} requestLocation={requestLocation} />
+        : <InstallApp />}
 
       <div className="section-label">About</div>
       <div className="setting-group">
@@ -700,6 +742,78 @@ function SettingsView({ settings, setSettings, requestLocation }) {
         please consult qualified scholars.
       </div>
     </div>
+  );
+}
+
+/* =============================================================
+   PRAYER NOTIFICATIONS (Android app only)
+   ============================================================= */
+function PrayerNotifications({ settings, setSettings, requestLocation }) {
+  const [status, setStatus] = useState(null);
+  const [tested, setTested] = useState(false);
+  const refresh = useCallback(() => { notificationStatus().then(setStatus).catch(() => {}); }, []);
+  useEffect(() => {
+    refresh();
+    const h = onAppResume(refresh);   // e.g. after returning from Android settings
+    return () => { h.then(x => x.remove()).catch(() => {}); };
+  }, [refresh]);
+
+  const toggle = async () => {
+    if (settings.notify) { setSettings(s => ({ ...s, notify: false })); return; }
+    const display = await requestNotificationPermission().catch(() => 'denied');
+    refresh();
+    if (display === 'granted') setSettings(s => ({ ...s, notify: true }));
+  };
+
+  const on = !!settings.notify;
+  return (
+    <>
+      <div className="section-label">Notifications</div>
+      <div className="setting-group">
+        <div className="setting-row">
+          <div>
+            <div className="setting-label">Prayer time notifications</div>
+            <div className="setting-desc">
+              {on ? 'A notification at the start of Fajr, Dhuhr, Asr, Maghrib and Isha' : 'Off'}
+            </div>
+          </div>
+          <button className={on ? 'btn-primary' : 'btn-secondary'} onClick={toggle} aria-pressed={on}>
+            {on ? 'On' : 'Turn on'}
+          </button>
+        </div>
+
+        {status && status.display === 'denied' && (
+          <div className="setting-row">
+            <div className="setting-desc" style={{ color: 'var(--danger, #9b2c2c)' }}>
+              Notifications are blocked for Noor. Allow them in Android Settings → Apps → Noor → Notifications.
+            </div>
+          </div>
+        )}
+        {on && !settings.location && (
+          <div className="setting-row">
+            <div className="setting-desc">Set your location so Noor knows your prayer times.</div>
+            <button className="btn-secondary" onClick={requestLocation}>Set</button>
+          </div>
+        )}
+        {on && status && status.exact !== 'granted' && (
+          <div className="setting-row">
+            <div>
+              <div className="setting-label">Exact timing</div>
+              <div className="setting-desc">Without this, Android may deliver notifications a few minutes late.</div>
+            </div>
+            <button className="btn-secondary" onClick={openExactAlarmSettings}>Allow</button>
+          </div>
+        )}
+        {on && (
+          <div className="setting-row">
+            <div className="setting-desc">
+              {tested ? 'A test notification will appear in 5 seconds.' : 'Check that notifications reach you.'}
+            </div>
+            <button className="btn-secondary" onClick={() => { sendTestNotification().then(() => setTested(true)).catch(() => {}); }}>Test</button>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

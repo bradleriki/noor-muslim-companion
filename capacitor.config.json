@@ -1,0 +1,19 @@
+{
+  "appId": "app.noor.companion",
+  "appName": "Noor",
+  "webDir": "build",
+  "android": {
+    "backgroundColor": "#0d3d2e"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_noor",
+      "iconColor": "#c19a4b"
+    },
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "cover",
+      "style": "LIGHT"
+    }
+  }
+}

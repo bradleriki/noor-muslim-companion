@@ -1,0 +1,74 @@
+# Builds the Android app (Capacitor) and publishes the APK as the "android-test" pre-release:
+# https://github.com/bradleriki/noor-muslim-companion/releases/tag/android-test
+name: Android app
+
+on:
+  push:
+    branches: [main, 'feature/android**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Build APK
+        run: |
+          set -o pipefail
+          {
+            npm ci
+            npm run build
+            npx cap sync android
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+            cd android
+            ./gradlew assembleRelease -PnoorVersionCode=${{ github.run_number }} --no-daemon --stacktrace
+          } 2>&1 | tee build.log
+
+      - name: Publish test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk noor.apk
+          TAG=android-test
+          NOTES="Test build ${{ github.run_number }} of the Noor Android app, from \`${GITHUB_REF_NAME}\` @ ${GITHUB_SHA::7}, built $(date -u '+%Y-%m-%d %H:%M UTC').
+
+          On your Android phone: download **noor.apk** below, open it, and allow installing from this source if asked. Newer test builds install over older ones."
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --title "Noor Android (test build)" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
+          gh release upload "$TAG" noor.apk --clobber
+          gh release edit "$TAG" --notes "$NOTES"
+
+      # Build logs aren't readable from outside GitHub without signing in,
+      # so post the end of the log to an issue when a build fails.
+      - name: Report failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Android build log"
+          NUM=$(gh issue list --state all --search "\"$TITLE\" in:title" --json number --jq '.[0].number')
+          if [ -z "$NUM" ]; then
+            NUM=$(gh issue create --title "$TITLE" --body "Failure logs from the Android build workflow." | grep -o '[0-9]*$')
+          fi
+          { echo "Build ${{ github.run_number }} failed on \`${GITHUB_REF_NAME}\` @ ${GITHUB_SHA::7}"; echo; echo '```'; tail -n 120 build.log 2>/dev/null || echo "(no build log)"; echo '```'; } > comment.md
+          gh issue comment "$NUM" --body-file comment.md

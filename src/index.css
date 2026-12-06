@@ -56,6 +56,7 @@ input, select {
 
 .app {
   min-height: 100vh;
+  padding-top: env(safe-area-inset-top);
   display: flex;
   flex-direction: column;
   max-width: 720px;
@@ -1036,3 +1037,7 @@ input, select {
 .ing-share { display: flex; gap: 10px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; margin: 4px 0 12px; cursor: pointer; }
 .ing-share input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--emerald); flex-shrink: 0; }
 .ing-name-input { margin-bottom: 10px; }
+
+/* Android app scanner */
+.native-scan { display: flex; flex-direction: column; align-items: center; width: 100%; }
+.native-scan-btn { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; }
