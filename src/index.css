@@ -997,3 +997,15 @@ input, select {
 .scan-alt-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
 .scan-alt-actions .btn-secondary { display: inline-flex; align-items: center; }
 .scan-err-detail { display: block; font-size: 10px; color: var(--ink-faint); margin-top: 4px; word-break: break-word; }
+
+.scanner-controls {
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  max-width: 320px; margin: 0 auto 8px;
+}
+.scanner-lens {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  padding: 6px 10px; border: 1px solid var(--rule-strong); border-radius: 2px;
+  font-size: 11px; letter-spacing: 0.08em; color: var(--emerald); background: transparent;
+}
+.scanner-zoom { display: flex; align-items: center; gap: 8px; flex: 1; font-size: 11px; color: var(--ink-faint); letter-spacing: 0.08em; text-transform: uppercase; }
+.scanner-zoom input { flex: 1; accent-color: var(--emerald); }
