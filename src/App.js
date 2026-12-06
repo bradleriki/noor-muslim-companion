@@ -12,6 +12,7 @@ import {
 } from './native';
 
 const QiblaMap = lazy(() => import('./QiblaMap'));
+const QuranView = lazy(() => import('./Quran'));
 const Tools = {
   azkar: lazy(() => import('./Tools').then(m => ({ default: m.AzkarView }))),
   tasbih: lazy(() => import('./Tools').then(m => ({ default: m.TasbihView }))),
@@ -349,7 +350,7 @@ export default function App() {
         {view === 'qibla' && (
           <QiblaView settings={settings} requestLocation={requestLocation} />
         )}
-        {view === 'quran' && <QuranView />}
+        {view === 'quran' && <Suspense fallback={<LoadingDots label="Loading the Quran" />}><QuranView /></Suspense>}
         {Tools[view] && (
           <Suspense fallback={<LoadingDots label="Loading" />}>
             {React.createElement(Tools[view], {
@@ -803,112 +804,6 @@ function QiblaView({ settings, requestLocation }) {
 }
 
 /* =============================================================
-   QURAN VIEW
-   ============================================================= */
-function QuranView() {
-  const [surahs, setSurahs] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState(null);
-
-  useEffect(() => {
-    fetch('https://api.quran.com/api/v4/chapters?language=en')
-      .then(r => r.ok ? r.json() : Promise.reject(new Error('Failed to load Quran chapters')))
-      .then(d => setSurahs(d.chapters))
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <LoadingDots label="Loading the Quran" />;
-  if (error) return <div className="error">{error}</div>;
-
-  if (selected) {
-    return <SurahDetail surah={selected} onBack={() => setSelected(null)} />;
-  }
-
-  const filtered = surahs?.filter(s =>
-    s.name_simple.toLowerCase().includes(search.toLowerCase()) ||
-    String(s.id) === search.trim()
-  ) || [];
-
-  return (
-    <div>
-      <div className="section-label">The Quran · 114 Surahs</div>
-      <input
-        className="surah-search"
-        placeholder="Search by name or number"
-        value={search}
-        onChange={e => setSearch(e.target.value)}
-      />
-      <div className="surah-list">
-        {filtered.map(s => (
-          <button key={s.id} className="surah-item" onClick={() => setSelected(s)}>
-            <div className="surah-num"><span>{s.id}</span></div>
-            <div>
-              <div className="surah-name">{s.name_simple}</div>
-              <div className="surah-meta">
-                {s.translated_name?.name} · {s.verses_count} verses · {s.revelation_place}
-              </div>
-            </div>
-            <div className="surah-arabic">{s.name_arabic}</div>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function SurahDetail({ surah, onBack }) {
-  const [verses, setVerses] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    // Pull Arabic + Sahih International translation (id 20)
-    Promise.all([
-      fetch(`https://api.quran.com/api/v4/quran/verses/uthmani?chapter_number=${surah.id}`).then(r => r.json()),
-      fetch(`https://api.quran.com/api/v4/quran/translations/20?chapter_number=${surah.id}`).then(r => r.json())
-    ])
-      .then(([arabic, english]) => {
-        const merged = arabic.verses.map((v, i) => ({
-          key: v.verse_key,
-          arabic: v.text_uthmani,
-          english: english.translations[i]?.text?.replace(/<[^>]+>/g, '') || ''
-        }));
-        setVerses(merged);
-      })
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [surah.id]);
-
-  return (
-    <div>
-      <button className="btn-secondary" onClick={onBack} style={{ marginBottom: 20 }}>← Back</button>
-
-      <div style={{ textAlign: 'center', marginBottom: 24 }}>
-        <div className="surah-arabic" style={{ fontSize: 36 }}>{surah.name_arabic}</div>
-        <div className="surah-name" style={{ fontSize: 26, marginTop: 6 }}>{surah.name_simple}</div>
-        <div className="surah-meta" style={{ marginTop: 8 }}>{surah.translated_name?.name}</div>
-      </div>
-
-      <div className="divider-ornament">◆ ◆ ◆</div>
-
-      {loading && <LoadingDots label="Loading verses" />}
-      {error && <div className="error">{error}</div>}
-
-      {verses?.map(v => (
-        <div key={v.key} className="verse-card" style={{ marginBottom: 16 }}>
-          <div className="verse-arabic" style={{ fontSize: 22 }}>{v.arabic}</div>
-          <div className="verse-translation" style={{ fontSize: 16 }}>{v.english}</div>
-          <div className="verse-ref">— {v.key} —</div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/* =============================================================
    SETTINGS VIEW
    ============================================================= */
 function SettingsView({ settings, setSettings, requestLocation }) {
@@ -957,7 +852,7 @@ function SettingsView({ settings, setSettings, requestLocation }) {
         <div className="setting-row">
           <div>
             <div className="setting-label">Noor</div>
-            <div className="setting-desc">v1.3 · Built with care</div>
+            <div className="setting-desc">v1.4 · Built with care</div>
           </div>
           <Sparkles size={18} color="var(--gold)" />
         </div>
