@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState, useCallback, Suspense, lazy } from
 import {
   Compass, BookOpen, ScanLine, Home,
   MapPin, Bell, Globe, Sparkles, Download, Share, Smartphone, Check, X,
-  Settings as SettingsIcon, ChevronLeft, ChevronRight, BellOff
+  Settings as SettingsIcon, ChevronLeft, ChevronRight, BellOff,
+  Sun, CircleDot, HandHeart, CalendarDays, MoonStar, Star
 } from 'lucide-react';
 import ScannerView from './Scanner';
 import {
@@ -11,6 +12,24 @@ import {
 } from './native';
 
 const QiblaMap = lazy(() => import('./QiblaMap'));
+const Tools = {
+  azkar: lazy(() => import('./Tools').then(m => ({ default: m.AzkarView }))),
+  tasbih: lazy(() => import('./Tools').then(m => ({ default: m.TasbihView }))),
+  duas: lazy(() => import('./Tools').then(m => ({ default: m.DuasView }))),
+  names: lazy(() => import('./Tools').then(m => ({ default: m.NamesView }))),
+  calendar: lazy(() => import('./Tools').then(m => ({ default: m.CalendarView }))),
+  fasting: lazy(() => import('./Tools').then(m => ({ default: m.FastingView }))),
+  shahada: lazy(() => import('./Tools').then(m => ({ default: m.ShahadaView })))
+};
+const TOOL_TILES = [
+  { id: 'azkar', title: 'Azkar', icon: Sun },
+  { id: 'tasbih', title: 'Tasbih', icon: CircleDot },
+  { id: 'duas', title: 'Duas', icon: HandHeart },
+  { id: 'names', title: '99 Names', icon: Sparkles },
+  { id: 'calendar', title: 'Calendar', icon: CalendarDays },
+  { id: 'fasting', title: 'Fasting', icon: MoonStar },
+  { id: 'shahada', title: 'Shahada', icon: Star }
+];
 
 /* =============================================================
    NOOR — Muslim Companion
@@ -195,7 +214,7 @@ export default function App() {
   const [view, setView] = useState(() => {
     // Home-screen shortcuts open a specific tab via ?view=
     const v = new URLSearchParams(window.location.search).get('view');
-    return ['home', 'prayers', 'qibla', 'quran', 'scanner', 'settings'].includes(v) ? v : 'home';
+    return ['home', 'prayers', 'qibla', 'quran', 'scanner', 'settings', ...Object.keys(Tools)].includes(v) ? v : 'home';
   });
   const [settings, setSettings] = useState(() => storage.get('settings', {
     method: 2,
@@ -207,6 +226,7 @@ export default function App() {
   const [prayerError, setPrayerError] = useState(null);
 
   useEffect(() => { storage.set('settings', settings); }, [settings]);
+  useEffect(() => { window.scrollTo(0, 0); }, [view]);
 
   /* ---------------- Android app: prayer notifications, back button ---------------- */
   const [resumeTick, setResumeTick] = useState(0);
@@ -330,6 +350,16 @@ export default function App() {
           <QiblaView settings={settings} requestLocation={requestLocation} />
         )}
         {view === 'quran' && <QuranView />}
+        {Tools[view] && (
+          <Suspense fallback={<LoadingDots label="Loading" />}>
+            {React.createElement(Tools[view], {
+              onBack: () => setView('home'),
+              hasLocation: !!settings.location,
+              requestLocation,
+              getDay: date => settings.location ? getCachedDay(settings.location.lat, settings.location.lon, settings.method, date) : null
+            })}
+          </Suspense>
+        )}
         {view === 'scanner' && <ScannerView />}
         {view === 'settings' && (
           <SettingsView settings={settings} setSettings={setSettings} requestLocation={requestLocation} />
@@ -366,6 +396,22 @@ function Header({ settings, prayerData, onSettings }) {
 /* =============================================================
    HOME VIEW
    ============================================================= */
+function ToolTiles({ onNavigate }) {
+  return (
+    <>
+      <div className="section-label">Daily Practice</div>
+      <div className="tool-tiles">
+        {TOOL_TILES.map(t => (
+          <button key={t.id} className="tool-tile" onClick={() => onNavigate(t.id)}>
+            <span className="tool-tile-icon"><t.icon size={20} /></span>
+            <span className="tool-tile-title">{t.title}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function HomeView({ settings, requestLocation, prayerData, nextPrayer, loading, error, onNavigate }) {
   const verse = todayVerse();
 
@@ -384,6 +430,7 @@ function HomeView({ settings, requestLocation, prayerData, nextPrayer, loading, 
             <MapPin size={16} /> Share Location
           </button>
         </div>
+        <ToolTiles onNavigate={onNavigate} />
       </div>
     );
   }
@@ -406,6 +453,8 @@ function HomeView({ settings, requestLocation, prayerData, nextPrayer, loading, 
           </div>
         </>
       )}
+
+      <ToolTiles onNavigate={onNavigate} />
 
       <div className="section-label">Verse of the Day</div>
       <div className="verse-card">
@@ -1107,7 +1156,7 @@ function BottomNav({ view, setView }) {
         return (
           <button
             key={t.id}
-            className={`nav-btn ${view === t.id ? 'active' : ''}`}
+            className={`nav-btn ${view === t.id || (t.id === 'home' && Tools[view]) ? 'active' : ''}`}
             onClick={() => setView(t.id)}
           >
             <Icon size={20} />
