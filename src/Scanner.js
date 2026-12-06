@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
-  Camera, CameraOff, Flashlight, Keyboard, History, ExternalLink, Image as ImageIcon, SwitchCamera,
+  Camera, CameraOff, Flashlight, Keyboard, History, ExternalLink, Image as ImageIcon, SwitchCamera, Pencil,
   ChevronDown, ChevronUp, RefreshCw, ShieldCheck, Trash2, Info
 } from 'lucide-react';
 import { findIngredients, verdict, LEVELS, STRICTNESS, INGREDIENTS } from './halalKnowledge';
@@ -19,6 +19,8 @@ import { codeVariants, validGtin, upcEToUpcA } from './barcode';
 const HISTORY_KEY = 'noor:scanHistory';
 const STRICT_KEY = 'noor:strictness';
 const MAX_HISTORY = 30;
+const MANUAL_KEY = 'noor:manualIngredients';
+const MAX_MANUAL = 100;
 
 const load = (k, fb) => { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : fb; } catch { return fb; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -39,7 +41,8 @@ async function fetchOne(code) {
   const fields = [
     'code', 'product_name', 'product_name_en', 'brands', 'image_front_small_url',
     'ingredients_text', 'ingredients_text_en', 'ingredients_analysis_tags', 'labels_tags', 'labels',
-    'last_modified_t', 'completeness', 'link', 'countries'
+    'last_modified_t', 'completeness', 'link', 'countries',
+    'image_ingredients_url', 'image_ingredients_small_url'
   ].join(',');
   const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`);
   if (r.status === 404) return null;
@@ -67,9 +70,24 @@ export default function ScannerView() {
   const [strictness, setStrictness] = useState(() => load(STRICT_KEY, 'balanced'));
   const [history, setHistory] = useState(() => load(HISTORY_KEY, []));
   const [showHistory, setShowHistory] = useState(false);
+  // Ingredients typed/pasted by the user, per barcode: { [code]: { text, at } }
+  const [manual, setManual] = useState(() => load(MANUAL_KEY, {}));
 
   useEffect(() => save(STRICT_KEY, strictness), [strictness]);
   useEffect(() => save(HISTORY_KEY, history), [history]);
+  useEffect(() => save(MANUAL_KEY, manual), [manual]);
+
+  const saveManual = useCallback((code, text) => {
+    setManual(m => {
+      const next = { ...m };
+      if (text && text.trim()) next[code] = { text: text.trim(), at: Date.now() };
+      else delete next[code];
+      // Keep the newest entries only.
+      const keys = Object.keys(next).sort((a, b) => next[b].at - next[a].at);
+      keys.slice(MAX_MANUAL).forEach(k => delete next[k]);
+      return next;
+    });
+  }, []);
 
   const lookup = useCallback(async (raw) => {
     const code = String(raw || '').replace(/\D/g, '');
@@ -91,9 +109,10 @@ export default function ScannerView() {
   }, []);
 
   // Analysis is derived, so changing strictness re-evaluates instantly.
-  const analysis = product ? analyze(product, strictness) : null;
+  const manualEntry = product ? manual[product.code] : null;
+  const analysis = product ? analyze(product, strictness, manualEntry) : null;
 
-  // Record history once per lookup.
+  // Record history per lookup, and again when the user enters ingredients.
   useEffect(() => {
     if (!product || !analysis) return;
     setHistory(h => [
@@ -101,7 +120,7 @@ export default function ScannerView() {
       ...h.filter(x => x.code !== product.code)
     ].slice(0, MAX_HISTORY));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [product]);
+  }, [product, manualEntry && manualEntry.at]);
 
   const reset = () => { setProduct(null); setNotFound(null); setError(null); setBarcode(''); };
   const scanning = mode === 'camera' && !product && !loading && !notFound;
@@ -181,6 +200,7 @@ export default function ScannerView() {
 
       {product && analysis && (
         <ResultCard product={product} analysis={analysis} strictness={strictness}
+          manualEntry={manualEntry} onSaveManual={text => saveManual(product.code, text)}
           onRescan={reset} onRefresh={() => lookup(product.code)} />
       )}
 
@@ -227,8 +247,10 @@ export default function ScannerView() {
 }
 
 /* ---------------- Analysis ---------------- */
-function analyze(product, strictness) {
-  const ingredients = product.ingredients_text_en || product.ingredients_text || '';
+function analyze(product, strictness, manualEntry) {
+  const offIngredients = product.ingredients_text_en || product.ingredients_text || '';
+  const manualText = manualEntry && manualEntry.text;
+  const ingredients = manualText || offIngredients;
   const tags = product.ingredients_analysis_tags || [];
   const vegan = tags.includes('en:vegan');
   const vegetarian = tags.includes('en:vegetarian');
@@ -239,7 +261,8 @@ function analyze(product, strictness) {
   return {
     name: product.product_name_en || product.product_name || 'Unnamed product',
     ingredients,
-    nonEnglish: !product.ingredients_text_en && !!product.ingredients_text,
+    source: manualText ? 'manual' : (offIngredients ? 'off' : 'none'),
+    nonEnglish: !manualText && !product.ingredients_text_en && !!product.ingredients_text,
     vegan, vegetarian, halalLabel,
     v
   };
@@ -574,8 +597,11 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
 }
 
 /* ---------------- Result ---------------- */
-function ResultCard({ product, analysis, strictness, onRescan, onRefresh }) {
+function ResultCard({ product, analysis, strictness, manualEntry, onSaveManual, onRescan, onRefresh }) {
   const { v } = analysis;
+  const [editing, setEditing] = useState(false);
+  const showForm = analysis.source === 'none' || editing;
+  useEffect(() => { setEditing(false); }, [product.code]);
   const findings = v.findings || [];
   const offUrl = `https://world.openfoodfacts.org/product/${product.code}`;
   const brand = (product.brands || '').split(',')[0].trim();
@@ -598,6 +624,32 @@ function ResultCard({ product, analysis, strictness, onRescan, onRefresh }) {
         <div className="scan-verdict-summary">{v.summary}</div>
         <div className="scan-verdict-setting">Verdict uses your <strong>{strictName}</strong> setting</div>
       </div>
+
+      {analysis.source === 'manual' && !editing && (
+        <div className="scan-callout">
+          <Pencil size={16} />
+          <span>
+            Checked using the ingredients <strong>you entered</strong> {timeAgo(manualEntry.at)}.{' '}
+            <button className="scan-link" onClick={() => setEditing(true)}>Edit</button>
+            {' · '}
+            <button className="scan-link" onClick={() => onSaveManual('')}>Remove</button>
+          </span>
+        </div>
+      )}
+
+      {showForm && (
+        <div className="scan-manual-ingredients">
+          <div className="scan-subhead" style={{ marginTop: 4 }}>
+            {analysis.source === 'none' ? 'Add the ingredients from the pack' : 'Correct the ingredients'}
+          </div>
+          <IngredientPhoto product={product} />
+          <ManualIngredientsForm
+            initial={manualEntry ? manualEntry.text : (analysis.source === 'off' ? analysis.ingredients : '')}
+            onSave={text => { onSaveManual(text); setEditing(false); }}
+            onCancel={analysis.source === 'none' ? null : () => setEditing(false)}
+          />
+        </div>
+      )}
 
       {analysis.halalLabel && (
         <div className="scan-callout good">
@@ -631,10 +683,24 @@ function ResultCard({ product, analysis, strictness, onRescan, onRefresh }) {
           <p>{analysis.ingredients}</p>
         </details>
       )}
+      {analysis.source !== 'none' && !showForm && product.image_ingredients_url && (
+        <details className="scan-full-list">
+          <summary>Ingredient photo from the pack</summary>
+          <IngredientPhoto product={product} />
+        </details>
+      )}
+      {analysis.source === 'off' && !editing && (
+        <p className="scan-small" style={{ marginTop: 10 }}>
+          Ingredients wrong or out of date?{' '}
+          <button className="scan-link" onClick={() => setEditing(true)}>Enter them from the pack</button>
+        </p>
+      )}
 
       <div className="scan-subhead">Source &amp; freshness</div>
       <ul className="scan-source">
-        <li>Ingredients from <a href={offUrl} target="_blank" rel="noreferrer">Open Food Facts <ExternalLink size={11} /></a>, a volunteer-maintained database.</li>
+        {analysis.source === 'manual'
+          ? <li>Ingredients <strong>entered by you</strong> {timeAgo(manualEntry.at)}; product details from <a href={offUrl} target="_blank" rel="noreferrer">Open Food Facts <ExternalLink size={11} /></a>.</li>
+          : <li>Ingredients from <a href={offUrl} target="_blank" rel="noreferrer">Open Food Facts <ExternalLink size={11} /></a>, a volunteer-maintained database.</li>}
         {product.last_modified_t && (
           <li>Database entry last updated <strong>{timeAgo(product.last_modified_t * 1000)}</strong> ({new Date(product.last_modified_t * 1000).toLocaleDateString()}).</li>
         )}
@@ -661,6 +727,43 @@ function ResultCard({ product, analysis, strictness, onRescan, onRefresh }) {
         <button className="btn-secondary" onClick={onRefresh}><RefreshCw size={12} /> Refresh</button>
       </div>
     </div>
+  );
+}
+
+function IngredientPhoto({ product }) {
+  const small = product.image_ingredients_small_url || product.image_ingredients_url;
+  if (!small) return null;
+  return (
+    <figure className="ing-photo">
+      <a href={product.image_ingredients_url || small} target="_blank" rel="noreferrer">
+        <img src={small} alt="Ingredient panel" loading="lazy" />
+      </a>
+      <figcaption>Ingredient photo from Open Food Facts. Tap to enlarge.</figcaption>
+    </figure>
+  );
+}
+
+function ManualIngredientsForm({ initial, onSave, onCancel }) {
+  const [text, setText] = useState(initial || '');
+  return (
+    <form className="ing-form" onSubmit={e => { e.preventDefault(); if (text.trim()) onSave(text); }}>
+      <textarea
+        value={text}
+        onChange={e => setText(e.target.value)}
+        rows={5}
+        placeholder="e.g. Peaches, peach juice, food acid (citric acid)"
+        aria-label="Ingredients"
+      />
+      <p className="scan-small">
+        <strong>Tip:</strong> you don't have to type it. Point your phone's camera at the ingredient list and copy the text
+        (Samsung: tap the <strong>T</strong> button in the Camera app or use Google Lens; iPhone: Live Text), then paste it here.
+        It's saved on this phone for next time.
+      </p>
+      <div className="ing-form-actions">
+        <button className="btn-primary" type="submit" disabled={!text.trim()}>Check ingredients</button>
+        {onCancel && <button className="btn-secondary" type="button" onClick={onCancel}>Cancel</button>}
+      </div>
+    </form>
   );
 }
 
