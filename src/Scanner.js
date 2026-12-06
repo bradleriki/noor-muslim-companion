@@ -301,13 +301,30 @@ async function decodeImageFile(file) {
   return code;
 }
 
-/* Lens choice. Recent iPhones expose virtual multi-lens cameras ("Back Triple Camera",
-   "Back Dual Wide Camera") that switch to the macro/ultra-wide lens up close, like the
-   Camera app. The plain "Back Camera" can't focus closer than ~20 cm. */
+/* Lens choice.
+   - iPhone: Safari exposes virtual multi-lens cameras ("Back Triple Camera", "Back Dual Wide
+     Camera") that switch to the macro lens up close, like the Camera app. The plain
+     "Back Camera" can't focus closer than ~20 cm.
+   - Android (e.g. Samsung Galaxy): Chrome lists lenses as "camera2 0, facing back",
+     "camera2 2, facing back"…, and often opens the ultra-wide, which has fixed focus and is
+     blurry up close. "camera2 0" is the main, autofocusing camera. */
 const CAM_KEY = 'noor:camera';
 const PREFERRED_LENS = /triple|dual wide/i;
 const isBackCamera = d => /back|rear|environment|arrière|rück|trasera/i.test(d.label || '');
-const shortLens = label => (label || 'Camera').replace(/\(.*?\)/g, '').replace(/camera/i, '').trim() || 'Camera';
+const ANDROID_MAIN = /camera2 0\b/i;
+
+function preferredLens(backs) {
+  return backs.find(d => PREFERRED_LENS.test(d.label)) || backs.find(d => ANDROID_MAIN.test(d.label)) || null;
+}
+
+function lensName(label, cameras, id) {
+  if (/camera2 \d+/i.test(label || '')) {
+    const i = cameras.findIndex(c => c.deviceId === id);
+    const main = ANDROID_MAIN.test(label) ? ' (main)' : '';
+    return `Lens ${i >= 0 ? i + 1 : '?'} of ${cameras.length}${main}`;
+  }
+  return (label || 'Camera').replace(/\(.*?\)/g, '').replace(/camera/i, '').trim() || 'Camera';
+}
 
 function openStream(deviceId) {
   const base = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } };
@@ -372,7 +389,7 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
         let track = stream.getVideoTracks()[0];
         const currentId = track.getSettings ? track.getSettings().deviceId : null;
         if (!cameraId) {
-          const preferred = backs.find(d => PREFERRED_LENS.test(d.label));
+          const preferred = preferredLens(backs);
           if (preferred && preferred.deviceId && preferred.deviceId !== currentId) {
             try {
               const s2 = await openStream(preferred.deviceId);
@@ -523,7 +540,7 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
         <div className="scanner-controls">
           {cameras.length > 1 && (
             <button className="scanner-lens" onClick={nextLens} aria-label="Switch lens">
-              <SwitchCamera size={14} /> {shortLens(lens.label)}
+              <SwitchCamera size={14} /> {lensName(lens.label, cameras, lens.id)}
             </button>
           )}
           {zoomCaps && (
