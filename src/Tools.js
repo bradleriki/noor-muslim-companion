@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, RotateCcw, Copy, Search, Vibrate } from 'lucide-react';
+import {
+  ArrowLeft, Check, RotateCcw, Copy, Search, Vibrate, Star, AlarmClock, Sunrise, Sunset, BedDouble, Sparkles,
+  Hand, ChevronDown, ChevronsDown, Pointer
+} from 'lucide-react';
 import {
   NAMES_99, AZKAR, DUAS, SHAHADA, HIJRI_MONTHS, ISLAMIC_EVENTS, toHijri
 } from './islamicContent';
@@ -66,60 +69,170 @@ function defaultAzkar() {
   return 'prayer';
 }
 
+const AZKAR_ICONS = {
+  waking: AlarmClock, morning: Sunrise, evening: Sunset, sleep: BedDouble, prayer: Sparkles,
+  opening: Hand, ruku: ChevronDown, sujood: ChevronsDown, tashahhud: Pointer
+};
+const AZKAR_SECTIONS = [
+  { id: 'daily', title: 'Through the day', order: ['waking', 'morning', 'evening', 'prayer', 'sleep'] },
+  { id: 'salah', title: 'Within the prayer', order: ['opening', 'ruku', 'sujood', 'tashahhud'] }
+];
+const azkarKey = (day, cat) => `azkar:${day}:${cat}`;
+
+function useAzkarDay() {
+  const day = dayKey(new Date());
+  const [counts, setCounts] = useState(() => Object.fromEntries(AZKAR.map(g => [g.id, load(azkarKey(day, g.id), {})])));
+  const [loadedDay, setLoadedDay] = useState(day);
+  useEffect(() => {
+    if (day !== loadedDay) {
+      setCounts(Object.fromEntries(AZKAR.map(g => [g.id, load(azkarKey(day, g.id), {})])));
+      setLoadedDay(day);
+    }
+  }, [day, loadedDay]);
+  const setCount = (cat, i, n) => setCounts(c => {
+    const next = { ...c, [cat]: { ...(c[cat] || {}), [i]: n } };
+    save(azkarKey(day, cat), next[cat]);
+    return next;
+  });
+  const reset = refs => setCounts(c => {
+    const next = { ...c };
+    refs.forEach(([cat, i]) => { next[cat] = { ...(next[cat] || {}) }; delete next[cat][i]; });
+    new Set(refs.map(r => r[0])).forEach(cat => save(azkarKey(day, cat), next[cat]));
+    return next;
+  });
+  return { counts, setCount, reset };
+}
+
+function ProgressRing({ done, total }) {
+  const r = 15, c = 2 * Math.PI * r, f = total ? done / total : 0;
+  const complete = total > 0 && done >= total;
+  return (
+    <svg className={`azkar-ring ${complete ? 'complete' : ''}`} width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
+      <circle cx="19" cy="19" r={r} className="azkar-ring-bg" />
+      <circle cx="19" cy="19" r={r} className="azkar-ring-fg" strokeDasharray={c} strokeDashoffset={c * (1 - f)} transform="rotate(-90 19 19)" />
+      {complete && <path d="M13 19.5l4 4 8-8.5" className="azkar-ring-check" />}
+    </svg>
+  );
+}
+
 export function AzkarView({ onBack }) {
-  const [cat, setCat] = useState(defaultAzkar);
-  const key = `azkar:${dayKey(new Date())}:${cat}`;
-  const [counts, setCounts] = useState(() => load(key, {}));
-  useEffect(() => { setCounts(load(key, {})); }, [key]);
-  useEffect(() => { save(key, counts); }, [key, counts]);
+  const [open, setOpen] = useState(null);           // null = list, a group id, or 'favs'
+  const [favs, setFavs] = useState(() => load('azkarFavs', []));
+  useEffect(() => { save('azkarFavs', favs); }, [favs]);
+  const { counts, setCount, reset } = useAzkarDay();
+  useEffect(() => { try { window.scrollTo(0, 0); } catch {} }, [open]);
+  const suggested = defaultAzkar();
 
-  const group = AZKAR.find(g => g.id === cat);
-  const doneCount = group.items.filter((it, i) => (counts[i] || 0) >= it.count).length;
+  const itemAt = ref => { const [cat, i] = ref.split(':'); const g = AZKAR.find(x => x.id === cat); return g && g.items[+i] ? { cat, i: +i, it: g.items[+i] } : null; };
+  const favItems = favs.map(itemAt).filter(Boolean);
+  const isDone = (cat, i, it) => ((counts[cat] || {})[i] || 0) >= it.count;
+  const groupDone = g => g.items.filter((it, i) => isDone(g.id, i, it)).length;
+  const favDone = favItems.filter(x => isDone(x.cat, x.i, x.it)).length;
+  const toggleFav = ref => setFavs(f => (f.includes(ref) ? f.filter(x => x !== ref) : [...f, ref]));
 
-  const tap = i => {
-    const it = group.items[i];
-    setCounts(c => {
-      const n = Math.min(it.count, (c[i] || 0) + 1);
+  if (open) {
+    const g = open === 'favs' ? null : AZKAR.find(x => x.id === open);
+    const rows = g ? g.items.map((it, i) => ({ cat: g.id, i, it })) : favItems;
+    const done = rows.filter(x => isDone(x.cat, x.i, x.it)).length;
+    const tap = ({ cat, i, it }) => {
+      const n = Math.min(it.count, ((counts[cat] || {})[i] || 0) + 1);
       buzz(n === it.count ? 60 : 8);
-      return { ...c, [i]: n };
-    });
-  };
+      setCount(cat, i, n);
+    };
+    return (
+      <div>
+        <div className="tool-header">
+          <button className="tool-back" onClick={() => setOpen(null)} aria-label="Back to Azkar list"><ArrowLeft size={18} /></button>
+          <div>
+            <div className="tool-title">{g ? g.title : 'My favourites'}</div>
+            <div className="tool-sub">{g ? g.sub : 'The azkar you starred'}</div>
+          </div>
+        </div>
+        {rows.length > 0 && (
+          <div className="azkar-progress">
+            <div className="azkar-progress-bar"><span style={{ width: `${(done / rows.length) * 100}%` }} /></div>
+            <div className="azkar-progress-text">
+              Today: {done} of {rows.length} done
+              {rows.some(x => (counts[x.cat] || {})[x.i]) && <button className="scan-link" onClick={() => reset(rows.map(x => [x.cat, x.i]))}>Reset</button>}
+            </div>
+          </div>
+        )}
+        {rows.length === 0 && <div className="azkar-empty">Tap the star on any dhikr to keep it here.</div>}
+        {rows.map(x => {
+          const { cat, i, it } = x;
+          const ref = `${cat}:${i}`;
+          const n = (counts[cat] || {})[i] || 0;
+          const complete = n >= it.count;
+          const fav = favs.includes(ref);
+          const from = !g && AZKAR.find(y => y.id === cat);
+          return (
+            <div key={ref} className={`dhikr-card ${complete ? 'done' : ''}`}>
+              <div className="dhikr-title-row">
+                <div className="dhikr-title">
+                  {it.title || (from ? from.title : '')}
+                  {it.title && from ? <span className="dhikr-from"> · {from.title}</span> : null}
+                  {it.count > 1 && <span className="dhikr-from">{(it.title || from) ? ' · ' : ''}{it.count} times</span>}
+                </div>
+                <button className={`dhikr-star ${fav ? 'on' : ''}`} onClick={() => toggleFav(ref)}
+                  aria-label={fav ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={fav}>
+                  <Star size={18} fill={fav ? 'currentColor' : 'none'} />
+                </button>
+              </div>
+              <Arabic>{it.ar}</Arabic>
+              {it.tr && <div className="tool-translit">{it.tr}</div>}
+              <div className="tool-en">{it.en}</div>
+              <div className="tool-ref">
+                {it.ref}{it.note && <span> · {it.note}</span>}
+              </div>
+              <button className="dhikr-count" onClick={() => tap(x)} disabled={complete}
+                aria-label={`Count ${n} of ${it.count}`}>
+                {complete ? <><Check size={16} /> Done</> : <>Tap to count <strong>{n} / {it.count}</strong></>}
+              </button>
+            </div>
+          );
+        })}
+        <p className="tool-footnote">Progress resets each day. Quran text: The Noble Qur'an Encyclopedia (CC BY-SA 4.0).</p>
+      </div>
+    );
+  }
 
   return (
     <div>
       <ToolHeader id="azkar" onBack={onBack} />
-      <div className="tool-chips">
-        {AZKAR.map(g => (
-          <button key={g.id} className={g.id === cat ? 'active' : ''} onClick={() => setCat(g.id)}>{g.title}</button>
-        ))}
-      </div>
-      <div className="azkar-progress">
-        <div className="azkar-progress-bar"><span style={{ width: `${(doneCount / group.items.length) * 100}%` }} /></div>
-        <div className="azkar-progress-text">
-          {doneCount} of {group.items.length} done · {group.sub}
-          {doneCount > 0 && <button className="scan-link" onClick={() => setCounts({})}>Reset</button>}
-        </div>
-      </div>
-      {group.items.map((it, i) => {
-        const n = counts[i] || 0;
-        const complete = n >= it.count;
-        return (
-          <div key={i} className={`dhikr-card ${complete ? 'done' : ''}`}>
-            {it.title && <div className="dhikr-title">{it.title}</div>}
-            <Arabic>{it.ar}</Arabic>
-            {it.tr && <div className="tool-translit">{it.tr}</div>}
-            <div className="tool-en">{it.en}</div>
-            <div className="tool-ref">
-              {it.ref}{it.note && <span> · {it.note}</span>}
-            </div>
-            <button className="dhikr-count" onClick={() => tap(i)} disabled={complete}
-              aria-label={`Count ${n} of ${it.count}`}>
-              {complete ? <><Check size={16} /> Done</> : <>Tap to count <strong>{n} / {it.count}</strong></>}
-            </button>
+      <button className="azkar-fav-hero" onClick={() => setOpen('favs')}>
+        <div>
+          <div className="azkar-fav-title"><Star size={16} fill="currentColor" /> My favourites</div>
+          <div className="azkar-fav-sub">
+            {favItems.length ? `Today’s reading ${favDone}/${favItems.length}` : 'Star any dhikr to gather your own daily set'}
           </div>
-        );
-      })}
-      <p className="tool-footnote">Progress resets each day. Quran text: The Noble Qur'an Encyclopedia (CC BY-SA 4.0).</p>
+        </div>
+        <div className="azkar-fav-ar" lang="ar">أذكاري</div>
+      </button>
+
+      {AZKAR_SECTIONS.map(sec => (
+        <div key={sec.id}>
+          <div className="section-label">{sec.title}</div>
+          <div className="azkar-list">
+            {sec.order.map(id => AZKAR.find(g => g.id === id)).filter(Boolean).map(g => {
+              const Icon = AZKAR_ICONS[g.id] || Sparkles;
+              const d = groupDone(g);
+              return (
+                <button key={g.id} className="azkar-row" onClick={() => setOpen(g.id)}>
+                  <span className="azkar-row-icon"><Icon size={20} /></span>
+                  <span className="azkar-row-text">
+                    <span className="azkar-row-title">
+                      {g.title}{g.id === suggested && <span className="azkar-now">Now</span>}
+                    </span>
+                    <span className="azkar-row-sub">Today’s reading {d}/{g.items.length}</span>
+                  </span>
+                  <ProgressRing done={d} total={g.items.length} />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <p className="tool-footnote">Each list keeps today’s progress and starts fresh tomorrow.</p>
     </div>
   );
 }

@@ -1268,3 +1268,27 @@ input, select {
 .sheet-list button.active { border-color: var(--emerald); background: var(--emerald); color: var(--cream); }
 .sheet-list button.active small { color: var(--gold-light); }
 .sheet-select { width: 100%; margin-bottom: 8px; }
+
+/* ===================== Azkar list ===================== */
+.azkar-fav-hero { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; padding: 18px 18px; margin-bottom: 6px; border-radius: 16px; background: linear-gradient(135deg, var(--emerald) 0%, var(--emerald-light) 100%); color: var(--cream); box-shadow: var(--shadow-card); }
+.azkar-fav-title { display: flex; align-items: center; gap: 8px; font-family: 'Cormorant Garamond', serif; font-size: 22px; font-weight: 600; color: var(--cream); }
+.azkar-fav-title svg { color: var(--gold-light); }
+.azkar-fav-sub { font-size: 13px; color: rgba(244, 237, 224, 0.8); margin-top: 2px; }
+.azkar-fav-ar { font-family: 'Amiri', serif; font-size: 28px; color: var(--gold-light); }
+.azkar-list { background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; overflow: hidden; margin-bottom: 8px; }
+.azkar-row { width: 100%; display: flex; align-items: center; gap: 14px; padding: 12px 14px; text-align: left; background: none; border: none; border-bottom: 1px solid var(--rule); color: var(--ink); }
+.azkar-row:last-child { border-bottom: none; }
+.azkar-row-icon { width: 42px; height: 42px; flex: none; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: rgba(13, 61, 46, 0.08); color: var(--emerald); }
+.azkar-row-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.azkar-row-title { font-size: 16px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
+.azkar-row-sub { font-size: 12.5px; color: var(--ink-faint); }
+.azkar-now { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; color: var(--gold-deep); background: rgba(176, 141, 71, 0.15); padding: 2px 7px; border-radius: 10px; }
+.azkar-ring { flex: none; }
+.azkar-ring-bg { fill: none; stroke: var(--rule); stroke-width: 3; }
+.azkar-ring-fg { fill: none; stroke: var(--gold); stroke-width: 3; stroke-linecap: round; transition: stroke-dashoffset 0.4s; }
+.azkar-ring.complete .azkar-ring-fg { stroke: var(--emerald); }
+.azkar-ring-check { fill: none; stroke: var(--emerald); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.azkar-empty { text-align: center; color: var(--ink-faint); padding: 40px 20px; font-size: 14px; }
+.dhikr-star { flex: none; width: 36px; height: 36px; margin: -8px -8px -4px 0; border-radius: 50%; border: none; background: none; color: var(--ink-faint); display: flex; align-items: center; justify-content: center; }
+.dhikr-star.on { color: var(--gold); }
+.dhikr-from { font-family: 'Inter', sans-serif; font-size: 12px; font-weight: 400; color: var(--ink-faint); }

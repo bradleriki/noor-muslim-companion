@@ -255,11 +255,50 @@ const BEFORE_SLEEP = [
   }
 ];
 
+const WAKING_UP = [
+  { ar: 'الْحَمْدُ لِلَّهِ الَّذِي أَحْيَانَا بَعْدَ مَا أَمَاتَنَا وَإِلَيْهِ النُّشُورُ', tr: 'Alḥamdu lillāhil-ladhī aḥyānā baʿda mā amātanā wa ilayhin-nushūr', en: 'All praise is for Allah, who gave us life after causing us to die, and to Him is the resurrection.', count: 1, ref: 'al-Bukhari' },
+  { ar: 'الْحَمْدُ لِلَّهِ الَّذِي عَافَانِي فِي جَسَدِي، وَرَدَّ عَلَيَّ رُوحِي، وَأَذِنَ لِي بِذِكْرِهِ', tr: 'Alḥamdu lillāhil-ladhī ʿāfānī fī jasadī, wa radda ʿalayya rūḥī, wa adhina lī bidhikrih', en: 'All praise is for Allah, who restored my body to health, returned my soul to me and allowed me to remember Him.', count: 1, ref: 'at-Tirmidhi' },
+  { title: 'If you wake during the night', ar: 'لَا إِلَٰهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ، سُبْحَانَ اللَّهِ، وَالْحَمْدُ لِلَّهِ، وَلَا إِلَٰهَ إِلَّا اللَّهُ، وَاللَّهُ أَكْبَرُ، وَلَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ', en: 'None has the right to be worshipped but Allah alone, without partner. His is the dominion and His is the praise, and He is able to do all things. Glory be to Allah, all praise is for Allah, none has the right to be worshipped but Allah, Allah is the Greatest, and there is no might nor power except with Allah.', count: 1, ref: 'al-Bukhari', note: 'Then say “Allāhummaghfir lī” (O Allah, forgive me) or make any dua: it is answered, and if you make wudu and pray, your prayer is accepted.' }
+];
+
+const OPENING_TAKBEER = [
+  { ar: 'سُبْحَانَكَ اللَّهُمَّ وَبِحَمْدِكَ، وَتَبَارَكَ اسْمُكَ، وَتَعَالَىٰ جَدُّكَ، وَلَا إِلَٰهَ غَيْرُكَ', tr: 'Subḥānakallāhumma wa biḥamdik, wa tabārakasmuk, wa taʿālā jadduk, wa lā ilāha ghayruk', en: 'Glory be to You, O Allah, and praise. Blessed is Your name, exalted is Your majesty, and none has the right to be worshipped but You.', count: 1, ref: 'Abu Dawud, at-Tirmidhi' },
+  { ar: 'اللَّهُمَّ بَاعِدْ بَيْنِي وَبَيْنَ خَطَايَايَ كَمَا بَاعَدْتَ بَيْنَ الْمَشْرِقِ وَالْمَغْرِبِ، اللَّهُمَّ نَقِّنِي مِنْ خَطَايَايَ كَمَا يُنَقَّى الثَّوْبُ الْأَبْيَضُ مِنَ الدَّنَسِ، اللَّهُمَّ اغْسِلْ خَطَايَايَ بِالْمَاءِ وَالثَّلْجِ وَالْبَرَدِ', en: 'O Allah, distance me from my sins as You have distanced the east from the west. O Allah, cleanse me of my sins as a white garment is cleansed of dirt. O Allah, wash away my sins with water, snow and hail.', count: 1, ref: 'al-Bukhari, Muslim' },
+  { ar: 'اللَّهُ أَكْبَرُ كَبِيرًا، وَالْحَمْدُ لِلَّهِ كَثِيرًا، وَسُبْحَانَ اللَّهِ بُكْرَةً وَأَصِيلًا', tr: 'Allāhu akbaru kabīrā, wal-ḥamdu lillāhi kathīrā, wa subḥānallāhi bukratan wa aṣīlā', en: 'Allah is the Greatest, truly great. Abundant praise is for Allah. Glory be to Allah, morning and evening.', count: 1, ref: 'Muslim' }
+];
+
+const RUKU = [
+  { ar: 'سُبْحَانَ رَبِّيَ الْعَظِيمِ', tr: 'Subḥāna rabbiyal-ʿaẓīm', en: 'Glory be to my Lord, the Magnificent.', count: 3, ref: 'Muslim; three times: Abu Dawud' },
+  { ar: 'سُبْحَانَكَ اللَّهُمَّ رَبَّنَا وَبِحَمْدِكَ، اللَّهُمَّ اغْفِرْ لِي', tr: 'Subḥānakallāhumma rabbanā wa biḥamdik, Allāhummaghfir lī', en: 'Glory be to You, O Allah, our Lord, and praise. O Allah, forgive me.', count: 1, ref: 'al-Bukhari, Muslim' },
+  { ar: 'سُبُّوحٌ قُدُّوسٌ، رَبُّ الْمَلَائِكَةِ وَالرُّوحِ', tr: 'Subbūḥun quddūs, rabbul-malāʾikati war-rūḥ', en: 'Perfect and Holy, Lord of the angels and the Spirit.', count: 1, ref: 'Muslim' },
+  { title: 'Rising from ruku', ar: 'سَمِعَ اللَّهُ لِمَنْ حَمِدَهُ، رَبَّنَا وَلَكَ الْحَمْدُ، حَمْدًا كَثِيرًا طَيِّبًا مُبَارَكًا فِيهِ', tr: 'Samiʿallāhu liman ḥamidah. Rabbanā wa lakal-ḥamd, ḥamdan kathīran ṭayyiban mubārakan fīh', en: 'Allah hears the one who praises Him. Our Lord, and to You is the praise: abundant, good and blessed praise.', count: 1, ref: 'al-Bukhari' }
+];
+
+const SUJOOD = [
+  { ar: 'سُبْحَانَ رَبِّيَ الْأَعْلَىٰ', tr: 'Subḥāna rabbiyal-aʿlā', en: 'Glory be to my Lord, the Most High.', count: 3, ref: 'Muslim; three times: Abu Dawud' },
+  { ar: 'سُبْحَانَكَ اللَّهُمَّ رَبَّنَا وَبِحَمْدِكَ، اللَّهُمَّ اغْفِرْ لِي', tr: 'Subḥānakallāhumma rabbanā wa biḥamdik, Allāhummaghfir lī', en: 'Glory be to You, O Allah, our Lord, and praise. O Allah, forgive me.', count: 1, ref: 'al-Bukhari, Muslim' },
+  { ar: 'سُبُّوحٌ قُدُّوسٌ، رَبُّ الْمَلَائِكَةِ وَالرُّوحِ', tr: 'Subbūḥun quddūs, rabbul-malāʾikati war-rūḥ', en: 'Perfect and Holy, Lord of the angels and the Spirit.', count: 1, ref: 'Muslim' },
+  { ar: 'اللَّهُمَّ اغْفِرْ لِي ذَنْبِي كُلَّهُ، دِقَّهُ وَجِلَّهُ، وَأَوَّلَهُ وَآخِرَهُ، وَعَلَانِيَتَهُ وَسِرَّهُ', en: 'O Allah, forgive me all my sins: the small and the great, the first and the last, the open and the secret.', count: 1, ref: 'Muslim', note: 'The servant is closest to his Lord while in prostration, so make plenty of dua. (Muslim)' },
+  { title: 'Between the two prostrations', ar: 'رَبِّ اغْفِرْ لِي، رَبِّ اغْفِرْ لِي', tr: 'Rabbighfir lī, rabbighfir lī', en: 'My Lord, forgive me. My Lord, forgive me.', count: 1, ref: 'Abu Dawud, Ibn Majah' }
+];
+
+const TASHAHHUD = [
+  { title: 'The tashahhud', ar: 'التَّحِيَّاتُ لِلَّهِ وَالصَّلَوَاتُ وَالطَّيِّبَاتُ، السَّلَامُ عَلَيْكَ أَيُّهَا النَّبِيُّ وَرَحْمَةُ اللَّهِ وَبَرَكَاتُهُ، السَّلَامُ عَلَيْنَا وَعَلَىٰ عِبَادِ اللَّهِ الصَّالِحِينَ، أَشْهَدُ أَنْ لَا إِلَٰهَ إِلَّا اللَّهُ، وَأَشْهَدُ أَنَّ مُحَمَّدًا عَبْدُهُ وَرَسُولُهُ', en: 'All greetings, prayers and good things are for Allah. Peace be upon you, O Prophet, and the mercy of Allah and His blessings. Peace be upon us and upon the righteous servants of Allah. I bear witness that none has the right to be worshipped but Allah, and I bear witness that Muhammad is His servant and Messenger.', count: 1, ref: 'al-Bukhari, Muslim' },
+  { title: 'Blessings on the Prophet', ar: 'اللَّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَعَلَىٰ آلِ مُحَمَّدٍ، كَمَا صَلَّيْتَ عَلَىٰ إِبْرَاهِيمَ وَعَلَىٰ آلِ إِبْرَاهِيمَ، إِنَّكَ حَمِيدٌ مَجِيدٌ، اللَّهُمَّ بَارِكْ عَلَىٰ مُحَمَّدٍ وَعَلَىٰ آلِ مُحَمَّدٍ، كَمَا بَارَكْتَ عَلَىٰ إِبْرَاهِيمَ وَعَلَىٰ آلِ إِبْرَاهِيمَ، إِنَّكَ حَمِيدٌ مَجِيدٌ', en: 'O Allah, send prayers upon Muhammad and the family of Muhammad, as You sent prayers upon Ibrahim and the family of Ibrahim; You are Praiseworthy, Glorious. O Allah, bless Muhammad and the family of Muhammad, as You blessed Ibrahim and the family of Ibrahim; You are Praiseworthy, Glorious.', count: 1, ref: 'al-Bukhari' },
+  { ar: 'اللَّهُمَّ إِنِّي أَعُوذُ بِكَ مِنْ عَذَابِ جَهَنَّمَ، وَمِنْ عَذَابِ الْقَبْرِ، وَمِنْ فِتْنَةِ الْمَحْيَا وَالْمَمَاتِ، وَمِنْ شَرِّ فِتْنَةِ الْمَسِيحِ الدَّجَّالِ', en: 'O Allah, I seek refuge in You from the punishment of Hell, from the punishment of the grave, from the trials of life and death, and from the evil of the trial of the False Messiah.', count: 1, ref: 'Muslim', note: 'Seek refuge from these four after the final tashahhud. (Muslim)' },
+  { ar: 'اللَّهُمَّ إِنِّي ظَلَمْتُ نَفْسِي ظُلْمًا كَثِيرًا، وَلَا يَغْفِرُ الذُّنُوبَ إِلَّا أَنْتَ، فَاغْفِرْ لِي مَغْفِرَةً مِنْ عِنْدِكَ، وَارْحَمْنِي، إِنَّكَ أَنْتَ الْغَفُورُ الرَّحِيمُ', en: 'O Allah, I have wronged myself greatly, and none forgives sins but You. So grant me forgiveness from You and have mercy on me. You are the Forgiving, the Merciful.', count: 1, ref: 'al-Bukhari, Muslim', note: 'Taught by the Prophet (peace be upon him) to Abu Bakr for his prayer.' }
+];
+
 export const AZKAR = [
-  { id: 'morning', title: 'Morning', sub: 'After Fajr until sunrise', items: morningEvening(false) },
-  { id: 'evening', title: 'Evening', sub: 'After Asr until Maghrib', items: morningEvening(true) },
-  { id: 'prayer', title: 'After prayer', sub: 'After each obligatory prayer', items: AFTER_PRAYER },
-  { id: 'sleep', title: 'Before sleep', sub: 'When going to bed', items: BEFORE_SLEEP }
+  { id: 'morning', title: 'Morning', sub: 'After Fajr until sunrise', section: 'daily', items: morningEvening(false) },
+  { id: 'evening', title: 'Evening', sub: 'After Asr until Maghrib', section: 'daily', items: morningEvening(true) },
+  { id: 'prayer', title: 'After prayer', sub: 'After each obligatory prayer', section: 'daily', items: AFTER_PRAYER },
+  { id: 'sleep', title: 'Before sleep', sub: 'When going to bed', section: 'daily', items: BEFORE_SLEEP },
+  { id: 'waking', title: 'Waking up', sub: 'When you wake from sleep', section: 'daily', items: WAKING_UP },
+  { id: 'opening', title: 'Opening takbeer', sub: 'After the first Allahu akbar: say one of these', section: 'salah', items: OPENING_TAKBEER },
+  { id: 'ruku', title: 'In ruku', sub: 'While bowing, and rising from it', section: 'salah', items: RUKU },
+  { id: 'sujood', title: 'In sujood', sub: 'While prostrating, and between prostrations', section: 'salah', items: SUJOOD },
+  { id: 'tashahhud', title: 'Tashahhud', sub: 'While sitting, before the salam', section: 'salah', items: TASHAHHUD }
 ];
 
 /* ---------------- Duas ---------------- */
