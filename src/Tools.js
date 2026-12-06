@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, Check, RotateCcw, Copy, Search, Vibrate, Star, AlarmClock, Sunrise, Sunset, BedDouble, Sparkles,
-  Hand, ChevronDown, ChevronsDown, Pointer
+  Hand, ChevronDown, ChevronsDown, Pointer, ChevronLeft, ChevronRight, Palette, Pencil, X
 } from 'lucide-react';
 import {
   NAMES_99, AZKAR, DUAS, SHAHADA, HIJRI_MONTHS, ISLAMIC_EVENTS, toHijri
@@ -238,29 +238,96 @@ export function AzkarView({ onBack }) {
 }
 
 /* ---------------- Tasbih ---------------- */
+// The first six keep their positions so saved progress still points at the same dhikr.
 const PHRASES = [
   { ar: 'سُبْحَانَ اللَّهِ', en: 'SubhanAllah', mean: 'Glory be to Allah' },
   { ar: 'الْحَمْدُ لِلَّهِ', en: 'Alhamdulillah', mean: 'All praise is for Allah' },
   { ar: 'اللَّهُ أَكْبَرُ', en: 'Allahu Akbar', mean: 'Allah is the Greatest' },
   { ar: 'لَا إِلَٰهَ إِلَّا اللَّهُ', en: 'La ilaha illallah', mean: 'There is no god but Allah' },
   { ar: 'أَسْتَغْفِرُ اللَّهَ', en: 'Astaghfirullah', mean: 'I seek Allah’s forgiveness' },
-  { ar: 'اللَّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ', en: 'Salawat', mean: 'O Allah, send blessings upon Muhammad' }
+  { ar: 'اللَّهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ', en: 'Allahumma salli ʿala Muhammad', mean: 'O Allah, send blessings upon Muhammad' },
+  { ar: 'لَا إِلَٰهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ', en: 'La ilaha illallahu wahdahu la sharika lah, lahul-mulku wa lahul-hamd, wa huwa ʿala kulli shayʾin qadir', mean: 'None has the right to be worshipped but Allah alone, without partner. His is the dominion and the praise, and He is able to do all things' },
+  { ar: 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ', en: 'SubhanAllahi wa bihamdih', mean: 'Glory be to Allah and praise Him' },
+  { ar: 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ', en: 'SubhanAllahi wa bihamdih, SubhanAllahil-ʿazim', mean: 'Glory be to Allah and praise Him; glory be to Allah, the Magnificent' },
+  { ar: 'لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ', en: 'La hawla wa la quwwata illa billah', mean: 'There is no might nor power except with Allah' },
+  { ar: 'حَسْبُنَا اللَّهُ وَنِعْمَ الْوَكِيلُ', en: 'Hasbunallahu wa niʿmal-wakil', mean: 'Allah is sufficient for us, and He is the best Disposer of affairs' },
+  { ar: 'أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ', en: 'Astaghfirullaha wa atubu ilayh', mean: 'I seek Allah’s forgiveness and turn to Him in repentance' }
 ];
 const AFTER_PRAYER_SEQ = [[0, 33], [1, 33], [2, 34]];
+const BEAD_THEMES = [
+  { id: 'onyx', name: 'Onyx', hi: '#6b6b6b', mid: '#262626', lo: '#050505' },
+  { id: 'emerald', name: 'Emerald', hi: '#4f9a7d', mid: '#0d3d2e', lo: '#04170f' },
+  { id: 'amber', name: 'Amber', hi: '#f3d48d', mid: '#c18a2c', lo: '#6b430c' },
+  { id: 'pearl', name: 'Pearl', hi: '#ffffff', mid: '#e7e1d6', lo: '#a9a196' },
+  { id: 'rosewood', name: 'Rosewood', hi: '#b67a5c', mid: '#6e3420', lo: '#2c120a' },
+  { id: 'turquoise', name: 'Turquoise', hi: '#9fe3dc', mid: '#2a9d94', lo: '#0c4a45' }
+];
+
+/* The bead string: a gentle curve with counted beads gathered on the left,
+   the rest on the right, and a gap between them. Each count slides one bead across. */
+const BW = 400, BH = 170, BR = 17, BGAP = 2 * BR + 3;
+const curveY = x => 112 - 0.16 * x + 0.00045 * (x - 170) * (x - 170);
+const CURVE = (() => {          // arc-length lookup so beads sit evenly along the curve
+  const pts = []; let len = 0, px = -160, py = curveY(-160);
+  for (let x = -160; x <= 560; x += 2) { const y = curveY(x); len += Math.hypot(x - px, y - py); pts.push([len, x, y]); px = x; py = y; }
+  return pts;
+})();
+const pointAt = d => {
+  if (d <= 0) return [CURVE[0][1], CURVE[0][2]];
+  let lo = 0, hi = CURVE.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (CURVE[m][0] < d) lo = m + 1; else hi = m; }
+  return [CURVE[lo][1], CURVE[lo][2]];
+};
+const GAP_AT = CURVE.find(p => p[1] >= 190)[0];   // where the gap sits along the string
+
+function Beads({ count, size, theme, onCount, done }) {
+  const n = size || 33;
+  const shown = size ? Math.min(count, n) : count % n;
+  const pos = i => (i < shown ? GAP_AT - 34 - (shown - 1 - i) * BGAP : GAP_AT + 34 + (i - shown) * BGAP);
+  const t = BEAD_THEMES.find(x => x.id === theme) || BEAD_THEMES[0];
+  return (
+    <button className={`beads ${done ? 'done' : ''}`} onPointerDown={e => { e.preventDefault(); if (!done) onCount(); }}
+      onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!done) onCount(); } }}
+      aria-label="Tap the beads to count">
+      <svg viewBox={`0 0 ${BW} ${BH}`} aria-hidden="true">
+        <defs>
+          <radialGradient id={`bead-${t.id}`} cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stopColor={t.hi} /><stop offset="45%" stopColor={t.mid} /><stop offset="100%" stopColor={t.lo} />
+          </radialGradient>
+        </defs>
+        <path className="beads-cord" d={`M ${CURVE.filter((_, i) => i % 4 === 0).map(p => `${p[1].toFixed(1)} ${p[2].toFixed(1)}`).join(' L ')}`} />
+        {Array.from({ length: n }, (_, i) => {
+          const [x, y] = pointAt(pos(i));
+          return (
+            <g key={i} className="bead" style={{ transform: `translate(${x}px, ${y}px)` }}>
+              <ellipse cx="2" cy={BR - 2} rx={BR * 0.8} ry="4" className="bead-shadow" />
+              <circle r={BR} fill={`url(#bead-${t.id})`} />
+              <ellipse cx={-BR * 0.35} cy={-BR * 0.42} rx={BR * 0.32} ry={BR * 0.18} className="bead-shine" />
+            </g>
+          );
+        })}
+      </svg>
+      <span className="beads-hint">{done ? 'Complete' : 'Tap the beads'}</span>
+    </button>
+  );
+}
 
 export function TasbihView({ onBack }) {
-  const [state, setState] = useState(() => load('tasbih', {
-    phrase: 0, target: 33, count: 0, total: 0, seq: false, seqStep: 0, vibrate: true
+  const [state, setState] = useState(() => ({
+    phrase: 0, target: 33, count: 0, total: 0, rounds: 0, seq: false, seqStep: 0, vibrate: true, theme: 'onyx', customs: [],
+    ...load('tasbih', {})
   }));
   useEffect(() => { save('tasbih', state); }, [state]);
-  const [pulse, setPulse] = useState(0);
+  const [sheet, setSheet] = useState(null);   // 'theme' | 'edit'
+  const touch = React.useRef(null);
 
-  const phraseIdx = state.seq ? AFTER_PRAYER_SEQ[state.seqStep][0] : state.phrase;
+  const list = [...PHRASES, ...(state.customs || [])];
+  const phraseIdx = state.seq ? AFTER_PRAYER_SEQ[state.seqStep][0] : Math.min(state.phrase, list.length - 1);
   const target = state.seq ? AFTER_PRAYER_SEQ[state.seqStep][1] : state.target;
-  const phrase = PHRASES[phraseIdx];
+  const phrase = list[phraseIdx];
+  const seqDone = state.seq && state.seqDone;
 
   const tap = () => {
-    setPulse(p => p + 1);
     setState(s => {
       const count = s.count + 1;
       const total = s.total + 1;
@@ -273,72 +340,147 @@ export function TasbihView({ onBack }) {
         }
         return { ...s, total, count: 0, rounds: (s.rounds || 0) + 1 };
       }
-      if (s.vibrate) buzz(10);
+      if (s.vibrate) buzz(12);
       return { ...s, count, total };
     });
   };
+  const go = d => setState(s => ({ ...s, seq: false, seqDone: false, phrase: (Math.min(s.phrase, list.length - 1) + d + list.length) % list.length, count: 0, rounds: 0 }));
+  const reset = () => setState(s => ({ ...s, count: 0, seqStep: 0, seqDone: false, rounds: 0 }));
 
-  const seqDone = state.seq && state.seqDone;
   return (
-    <div>
-      <ToolHeader id="tasbih" onBack={onBack} />
+    <div className="tasbih">
+      <div className="tool-header">
+        <button className="tool-back" onClick={onBack} aria-label="Back to Home"><ArrowLeft size={18} /></button>
+        <div>
+          <div className="tool-title">Tasbih</div>
+          <div className="tool-sub">{state.seq ? `After prayer · step ${state.seqStep + 1} of 3` : `${phraseIdx + 1} of ${list.length}`}</div>
+        </div>
+        <div className="tasbih-tools">
+          <button className="tool-icon-btn" onClick={reset} aria-label="Reset count"><RotateCcw size={17} /></button>
+          <button className={`tool-icon-btn ${state.vibrate ? 'on' : ''}`} onClick={() => setState(s => ({ ...s, vibrate: !s.vibrate }))}
+            aria-pressed={state.vibrate} aria-label={`Vibrate ${state.vibrate ? 'on' : 'off'}`}><Vibrate size={17} /></button>
+        </div>
+      </div>
+
       <div className="tool-chips">
-        <button className={state.seq ? 'active' : ''} onClick={() => setState(s => ({ ...s, seq: true, seqStep: 0, count: 0, seqDone: false }))}>
-          After prayer 33·33·34
-        </button>
-        {PHRASES.map((p, i) => (
-          <button key={i} className={!state.seq && state.phrase === i ? 'active' : ''}
-            onClick={() => setState(s => ({ ...s, seq: false, phrase: i, count: 0, rounds: 0 }))}>{p.en}</button>
+        <button className={!state.seq ? 'active' : ''} onClick={() => setState(s => ({ ...s, seq: false, seqDone: false, count: 0, rounds: 0 }))}>Free dhikr</button>
+        <button className={state.seq ? 'active' : ''} onClick={() => setState(s => ({ ...s, seq: true, seqStep: 0, count: 0, seqDone: false }))}>After prayer 33·33·34</button>
+      </div>
+
+      <div className="tasbih-card"
+        onTouchStart={e => { touch.current = e.touches[0].clientX; }}
+        onTouchEnd={e => { if (touch.current == null || state.seq) return; const dx = e.changedTouches[0].clientX - touch.current; touch.current = null; if (Math.abs(dx) > 45) go(dx < 0 ? 1 : -1); }}>
+        {!state.seq && <button className="tasbih-nav prev" onClick={() => go(-1)} aria-label="Previous dhikr"><ChevronLeft size={20} /></button>}
+        <div className="tasbih-card-body">
+          {[
+            phrase.ar && <div key="ar" className="tasbih-ar" dir="rtl" lang="ar">{phrase.ar}</div>,
+            phrase.mean && <div key="mean" className="tasbih-mean">{phrase.mean}</div>,
+            phrase.en && <div key="tr" className="tasbih-tr">{phrase.en}</div>
+          ].filter(Boolean).map((el, i) => <React.Fragment key={i}>{i > 0 && <div className="tasbih-rule" />}{el}</React.Fragment>)}
+        </div>
+        {!state.seq && <button className="tasbih-nav next" onClick={() => go(1)} aria-label="Next dhikr"><ChevronRight size={20} /></button>}
+      </div>
+
+      <div className="tasbih-counter" aria-live="polite">
+        <div><span className="tasbih-n">{state.count}</span>{target ? <span className="tasbih-of"> / {target}</span> : null}</div>
+        <div className="tasbih-rounds">
+          {state.seq
+            ? AFTER_PRAYER_SEQ.map(([p, n], i) => <span key={i} className={i < state.seqStep || seqDone ? 'done' : i === state.seqStep ? 'now' : ''}>{PHRASES[p].en} {n}</span>)
+            : `Rounds: ${state.rounds || 0} · Total: ${state.total.toLocaleString()}`}
+        </div>
+      </div>
+
+      <Beads count={state.count} size={target || 0} theme={state.theme} onCount={tap} done={seqDone} />
+
+      <div className="tasbih-bottom">
+        <button className="tasbih-fab" onClick={() => setSheet('theme')} aria-label="Bead colour"><Palette size={20} /></button>
+        <button className="tasbih-fab" onClick={() => setSheet('edit')} aria-label="Target and your own dhikr"><Pencil size={20} /></button>
+      </div>
+
+      {sheet === 'theme' && (
+        <TasbihSheet title="Bead colour" onClose={() => setSheet(null)}>
+          <div className="bead-themes">
+            {BEAD_THEMES.map(t => (
+              <button key={t.id} className={state.theme === t.id ? 'active' : ''} onClick={() => setState(s => ({ ...s, theme: t.id }))}>
+                <span className="bead-swatch" style={{ background: `radial-gradient(circle at 35% 30%, ${t.hi}, ${t.mid} 45%, ${t.lo})` }} />
+                {t.name}
+              </button>
+            ))}
+          </div>
+        </TasbihSheet>
+      )}
+      {sheet === 'edit' && <TasbihEdit state={state} setState={setState} onClose={() => setSheet(null)} />}
+    </div>
+  );
+}
+
+function TasbihSheet({ title, onClose, children }) {
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label={title}>
+        <div className="sheet-head">
+          <div className="sheet-title">{title}</div>
+          <button className="tool-icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function TasbihEdit({ state, setState, onClose }) {
+  const [custom, setCustom] = useState(state.target && ![33, 99, 100].includes(state.target) ? String(state.target) : '');
+  const [form, setForm] = useState({ ar: '', en: '', mean: '' });
+  const setTarget = t => setState(s => ({ ...s, target: t, count: 0, rounds: 0 }));
+  const customs = state.customs || [];
+  const add = () => {
+    if (!form.ar.trim() && !form.en.trim()) return;
+    const item = { ar: form.ar.trim(), en: form.en.trim(), mean: form.mean.trim() };
+    setState(s => ({ ...s, customs: [...(s.customs || []), item], phrase: PHRASES.length + (s.customs || []).length, seq: false, count: 0, rounds: 0 }));
+    setForm({ ar: '', en: '', mean: '' });
+    onClose();
+  };
+  const remove = i => setState(s => {
+    const next = (s.customs || []).filter((_, j) => j !== i);
+    const idx = PHRASES.length + i;
+    return { ...s, customs: next, phrase: s.phrase === idx ? 0 : s.phrase > idx ? s.phrase - 1 : s.phrase };
+  });
+  return (
+    <TasbihSheet title="Target & your own dhikr" onClose={onClose}>
+      <div className="sheet-label">Count to</div>
+      <div className="tool-chips small" style={{ marginBottom: 8 }}>
+        {[33, 99, 100, 0].map(t => (
+          <button key={t} className={!state.seq && state.target === t ? 'active' : ''} onClick={() => { setTarget(t); setCustom(''); }}>{t || 'No target'}</button>
         ))}
       </div>
-
-      <div className="tasbih-phrase">
-        <Arabic size={34}>{phrase.ar}</Arabic>
-        <div className="tool-translit" style={{ textAlign: 'center' }}>{phrase.en} · {phrase.mean}</div>
+      <div className="tasbih-custom-target">
+        <input inputMode="numeric" placeholder="Other number" value={custom} aria-label="Custom target"
+          onChange={e => setCustom(e.target.value.replace(/\D/g, '').slice(0, 5))} />
+        <button className="btn-secondary" disabled={!+custom} onClick={() => setTarget(+custom)}>Set</button>
       </div>
+      {state.seq && <p className="tool-footnote" style={{ textAlign: 'left' }}>The after-prayer sequence always counts 33, 33 and 34.</p>}
 
-      <button key={pulse} className={`tasbih-button ${seqDone ? 'complete' : ''}`} onClick={seqDone ? undefined : tap}
-        aria-label={`Count. ${state.count} of ${target || 'unlimited'}`}>
-        <div className="tasbih-count">{state.count}</div>
-        <div className="tasbih-target">{seqDone ? 'Complete' : target ? `of ${target}` : 'tap to count'}</div>
-        {target > 0 && (
-          <svg className="tasbih-ring" viewBox="0 0 100 100" aria-hidden="true">
-            <circle cx="50" cy="50" r="46" className="bg" />
-            <circle cx="50" cy="50" r="46" className="fg" style={{ strokeDashoffset: 289 - (289 * Math.min(state.count, target)) / target }} />
-          </svg>
-        )}
-      </button>
-      {state.seq && (
-        <div className="tasbih-steps">
-          {AFTER_PRAYER_SEQ.map(([p, n], i) => (
-            <span key={i} className={i < state.seqStep || seqDone ? 'done' : i === state.seqStep ? 'now' : ''}>{PHRASES[p].en} {n}</span>
-          ))}
-        </div>
-      )}
-
-      {!state.seq && (
-        <div className="tool-chips small">
-          {[33, 99, 100, 0].map(t => (
-            <button key={t} className={state.target === t ? 'active' : ''} onClick={() => setState(s => ({ ...s, target: t, count: 0 }))}>
-              {t ? `Target ${t}` : 'No target'}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="tasbih-actions">
-        <button className="btn-secondary" onClick={() => setState(s => ({ ...s, count: 0, seqStep: 0, seqDone: false, rounds: 0 }))}>
-          <RotateCcw size={13} /> Reset
-        </button>
-        <button className={`btn-secondary ${state.vibrate ? 'on' : ''}`} onClick={() => setState(s => ({ ...s, vibrate: !s.vibrate }))}
-          aria-pressed={state.vibrate}>
-          <Vibrate size={13} /> Vibrate {state.vibrate ? 'on' : 'off'}
-        </button>
+      <div className="sheet-label">Add your own dhikr</div>
+      <div className="tasbih-form">
+        <input dir="rtl" lang="ar" placeholder="Arabic (optional)" value={form.ar} onChange={e => setForm(f => ({ ...f, ar: e.target.value }))} />
+        <input placeholder="Transliteration, e.g. Ya Hayyu ya Qayyum" value={form.en} onChange={e => setForm(f => ({ ...f, en: e.target.value }))} />
+        <input placeholder="Meaning (optional)" value={form.mean} onChange={e => setForm(f => ({ ...f, mean: e.target.value }))} />
+        <button className="btn-primary" onClick={add} disabled={!form.ar.trim() && !form.en.trim()}>Add and start counting</button>
       </div>
-      <p className="tool-footnote">
-        {state.rounds ? `${state.rounds} round${state.rounds > 1 ? 's' : ''} completed · ` : ''}All-time total: {state.total.toLocaleString()}
-      </p>
-    </div>
+      {customs.length > 0 && (
+        <>
+          <div className="sheet-label">Your dhikr</div>
+          <div className="sheet-list">
+            {customs.map((c, i) => (
+              <div key={i} className="tasbih-custom-row">
+                <span>{c.en || c.ar}</span>
+                <button className="tool-icon-btn" onClick={() => remove(i)} aria-label={`Remove ${c.en || c.ar}`}><X size={14} /></button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </TasbihSheet>
   );
 }
 
