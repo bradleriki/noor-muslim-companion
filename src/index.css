@@ -993,3 +993,7 @@ input, select {
 .install-banner-text { flex: 1; text-align: left; font-size: 13px; color: var(--ink-soft); background: transparent; }
 .install-banner-text strong { color: var(--emerald); font-weight: 600; }
 .install-banner-close { color: var(--ink-faint); background: transparent; display: flex; }
+
+.scan-alt-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
+.scan-alt-actions .btn-secondary { display: inline-flex; align-items: center; }
+.scan-err-detail { display: block; font-size: 10px; color: var(--ink-faint); margin-top: 4px; word-break: break-word; }

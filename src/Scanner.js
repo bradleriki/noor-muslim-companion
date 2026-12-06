@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
-  Camera, CameraOff, Flashlight, Keyboard, History, ExternalLink,
+  Camera, CameraOff, Flashlight, Keyboard, History, ExternalLink, Image as ImageIcon,
   ChevronDown, ChevronUp, RefreshCw, ShieldCheck, Trash2, Info
 } from 'lucide-react';
 import { findIngredients, verdict, LEVELS, STRICTNESS, INGREDIENTS } from './halalKnowledge';
 
 /* =============================================================
    HALAL SCANNER (v1.1)
-   - Live camera barcode scanning (@zxing/browser), rear camera,
-     torch toggle where supported; manual entry as fallback
+   - Live camera barcode scanning (native BarcodeDetector or ZXing-C++
+     WebAssembly), rear camera, torch where supported; photo and manual
+     entry as fallbacks
    - Per-ingredient breakdown explaining each flag
    - Data source + freshness transparency
    - Strictness setting and scan history (localStorage)
@@ -226,17 +227,83 @@ function analyze(product, strictness) {
   };
 }
 
-/* ---------------- Camera ---------------- */
+/* ---------------- Camera ----------------
+   Decoding: the browser's own BarcodeDetector where it supports retail barcodes
+   (Android Chrome), otherwise ZXing-C++ compiled to WebAssembly (iPhone, desktop).
+   The .wasm file is served from /wasm/ (copied by scripts/copy-wasm.js). */
+const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
+let detectorPromise = null;
+
+function getDetector() {
+  if (!detectorPromise) {
+    detectorPromise = (async () => {
+      if ('BarcodeDetector' in window) {
+        try {
+          const supported = await window.BarcodeDetector.getSupportedFormats();
+          const formats = FORMATS.filter(f => supported.includes(f));
+          if (formats.includes('ean_13')) return new window.BarcodeDetector({ formats });
+        } catch {}
+      }
+      const { BarcodeDetector, prepareZXingModule } = await import('barcode-detector/ponyfill');
+      await prepareZXingModule({
+        overrides: { locateFile: (p, prefix) => (p.endsWith('.wasm') ? `/wasm/${p}` : prefix + p) },
+        fireImmediately: true
+      });
+      return new BarcodeDetector({ formats: FORMATS });
+    })();
+    detectorPromise.catch(() => { detectorPromise = null; });
+  }
+  return detectorPromise;
+}
+
+// Prefer EAN/UPC results; ignore anything that is not a plausible product code.
+function pickCode(results) {
+  const codes = (results || []).map(r => String(r.rawValue || '').trim()).filter(v => /^\d{6,14}$/.test(v));
+  return codes[0] || null;
+}
+
+async function decodeImageFile(file) {
+  const detector = await getDetector();
+  const bitmap = await createImageBitmap(file);
+  // Try the full photo, then a downscaled copy (helps with very large or noisy photos).
+  let code = pickCode(await detector.detect(bitmap));
+  if (!code) {
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    code = pickCode(await detector.detect(canvas));
+  }
+  if (bitmap.close) bitmap.close();
+  return code;
+}
+
 function CameraScanner({ active, onDetected, onUnavailable }) {
   const videoRef = useRef(null);
-  const controlsRef = useRef(null);
+  const trackRef = useRef(null);
+  const fileRef = useRef(null);
   const [state, setState] = useState('starting'); // starting | live | denied | error | unsupported
+  const [errDetail, setErrDetail] = useState('');
   const [torchOn, setTorchOn] = useState(false);
   const [torchAvailable, setTorchAvailable] = useState(false);
+  const [photoMsg, setPhotoMsg] = useState('');
+  const [slowHint, setSlowHint] = useState(false);
 
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
+    let stream = null;
+    let timer = null;
+    let hintTimer = null;
+
+    const stop = () => {
+      clearTimeout(timer);
+      clearTimeout(hintTimer);
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      stream = null;
+      trackRef.current = null;
+    };
 
     async function start() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -244,57 +311,91 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
         return;
       }
       setState('starting');
+      setSlowHint(false);
       try {
-        const [{ BrowserMultiFormatReader }, { DecodeHintType, BarcodeFormat }] = await Promise.all([
-          import('@zxing/browser'),
-          import('@zxing/library')
+        const [detector, s] = await Promise.all([
+          getDetector(),
+          navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+          })
         ]);
-        const hints = new Map();
-        hints.set(DecodeHintType.POSSIBLE_FORMATS, [
-          BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E, BarcodeFormat.CODE_128
-        ]);
-        const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150 });
-        const constraints = {
-          audio: false,
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        };
-        const controls = await reader.decodeFromConstraints(constraints, videoRef.current, (result, err, ctrl) => {
-          if (result && !cancelled) {
-            cancelled = true;
-            ctrl.stop();
-            if (navigator.vibrate) navigator.vibrate(60);
-            onDetected(result.getText());
-          }
-        });
-        if (cancelled) { controls.stop(); return; }
-        controlsRef.current = controls;
-        setTorchAvailable(typeof controls.switchTorch === 'function');
+        stream = s;
+        if (cancelled) { stop(); return; }
+
+        const video = videoRef.current;
+        video.setAttribute('playsinline', '');
+        video.setAttribute('muted', '');
+        video.muted = true;
+        video.srcObject = stream;
+        await video.play();
+
+        const track = stream.getVideoTracks()[0];
+        trackRef.current = track;
+        const caps = (track.getCapabilities && track.getCapabilities()) || {};
+        const advanced = [];
+        if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) advanced.push({ focusMode: 'continuous' });
+        // A little zoom lets people hold the phone further back, where the lens can focus.
+        if (caps.zoom && caps.zoom.max >= 1.5) advanced.push({ zoom: Math.min(2, caps.zoom.max) });
+        if (advanced.length) track.applyConstraints({ advanced }).catch(() => {});
+        setTorchAvailable(!!caps.torch);
         setState('live');
+        hintTimer = setTimeout(() => !cancelled && setSlowHint(true), 8000);
+
+        const tick = async () => {
+          if (cancelled) return;
+          try {
+            if (video.readyState >= 2 && video.videoWidth) {
+              const code = pickCode(await detector.detect(video));
+              if (code && !cancelled) {
+                cancelled = true;
+                if (navigator.vibrate) navigator.vibrate(60);
+                stop();
+                onDetected(code);
+                return;
+              }
+            }
+          } catch {}
+          timer = setTimeout(tick, 120);
+        };
+        tick();
       } catch (e) {
+        stop();
         if (cancelled) return;
-        const name = e && e.name;
+        const name = (e && e.name) || 'Error';
+        setErrDetail(`${name}${e && e.message ? `: ${e.message}` : ''}`);
         setState(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'error');
       }
     }
 
     start();
-    return () => {
-      cancelled = true;
-      if (controlsRef.current) { controlsRef.current.stop(); controlsRef.current = null; }
-      setTorchOn(false);
-    };
+    return () => { cancelled = true; stop(); setTorchOn(false); };
   }, [active, onDetected]);
 
   async function toggleTorch() {
-    const c = controlsRef.current;
-    if (!c || !c.switchTorch) return;
-    try { await c.switchTorch(!torchOn); setTorchOn(t => !t); } catch { setTorchAvailable(false); }
+    const t = trackRef.current;
+    if (!t) return;
+    try { await t.applyConstraints({ advanced: [{ torch: !torchOn }] }); setTorchOn(v => !v); } catch { setTorchAvailable(false); }
+  }
+
+  async function onPhoto(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoMsg('Reading barcode from photo…');
+    try {
+      const code = await decodeImageFile(file);
+      if (code) { setPhotoMsg(''); onDetected(code); }
+      else setPhotoMsg('No barcode found in that photo. Fill the frame with the barcode, keep it sharp and flat, then try again.');
+    } catch {
+      setPhotoMsg('Could not read that photo. Try again, or type the barcode.');
+    }
   }
 
   const problem = {
-    denied: 'Camera access was blocked. Allow camera access for this site in your browser settings (on iPhone: Settings › Safari › Camera), or type the barcode instead.',
-    error: 'Couldn\'t start the camera. Another app may be using it. Try again, or type the barcode instead.',
-    unsupported: 'This browser can\'t open the camera here. Camera scanning needs a modern browser over HTTPS. Type the barcode instead.'
+    denied: 'Camera access was blocked. On iPhone: Settings › Safari › Camera › Allow (or, in the home-screen app, reopen Noor and allow when asked). You can also take a photo or type the barcode.',
+    error: 'Couldn\'t start the live camera. Take a photo of the barcode instead, or type it.',
+    unsupported: 'Live scanning isn\'t available in this browser. Take a photo of the barcode instead, or type it.'
   }[state];
 
   return (
@@ -319,12 +420,19 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
       </div>
       <p className="scan-status-line">
         {state === 'starting' && 'Starting camera…'}
-        {state === 'live' && 'Point the camera at a barcode. Hold steady about 15 cm away.'}
+        {state === 'live' && !slowHint && 'Point the camera at a barcode. Hold it level, 15–20 cm away.'}
+        {state === 'live' && slowHint && 'Not reading? Move a little further back so it\'s sharp, add light, or take a photo instead.'}
         {problem}
+        {errDetail && state === 'error' && <small className="scan-err-detail">{errDetail}</small>}
       </p>
-      {problem && (
-        <button className="btn-secondary" style={{ marginBottom: 8 }} onClick={onUnavailable}>Type barcode</button>
-      )}
+      <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={onPhoto} hidden />
+      <div className="scan-alt-actions">
+        <button className="btn-secondary" onClick={() => fileRef.current && fileRef.current.click()}>
+          <ImageIcon size={12} style={{ verticalAlign: '-1px', marginRight: 6 }} />Take a photo
+        </button>
+        {problem && <button className="btn-secondary" onClick={onUnavailable}>Type barcode</button>}
+      </div>
+      {photoMsg && <p className="scan-status-line">{photoMsg}</p>}
     </div>
   );
 }
