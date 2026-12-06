@@ -1,6 +1,7 @@
 /* =============================================================
-   Noor Worker: serves the app (static assets) and the community
-   ingredient API backed by Cloudflare D1.
+   Noor Worker: serves the app (static assets), the community
+   ingredient API backed by Cloudflare D1, and the community feed
+   (worker/social.js, D1 + R2 for photos).
 
    GET  /api/community/:code?device=…      entries for a barcode
    POST /api/community/:code               { device, text, name }  submit a list
@@ -11,6 +12,7 @@
    used solely for rate limiting.
    ============================================================= */
 import { validGtin, upcEToUpcA } from '../src/barcode.js';
+import { handleSocial } from './social.js';
 
 const MAX_TEXT = 3000;
 const MAX_NAME = 120;
@@ -108,6 +110,10 @@ async function castVote(env, code, device, entryId, kind) {
 }
 
 async function handleApi(request, env, url) {
+  if (!url.pathname.startsWith('/api/community/')) {
+    const social = await handleSocial(request, env, url);
+    return social || json({ error: 'Not found' }, 404);
+  }
   const m = url.pathname.match(/^\/api\/community\/(\d{6,14})(\/vote)?\/?$/);
   if (!m) return json({ error: 'Not found' }, 404);
   const code = canonCode(m[1]);
@@ -156,8 +162,8 @@ function withCors(response, request) {
   if (!origin || !APP_ORIGINS.includes(origin)) return response;
   const r = new Response(response.body, response);
   r.headers.set('Access-Control-Allow-Origin', origin);
-  r.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  r.headers.set('Access-Control-Allow-Headers', 'Content-Type');
+  r.headers.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+  r.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   r.headers.set('Access-Control-Max-Age', '86400');
   r.headers.append('Vary', 'Origin');
   return r;

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback, Suspense, lazy } from 'react';
 import {
-  Compass, BookOpen, ScanLine, Home,
+  Compass, BookOpen, ScanLine, Home, Users,
   MapPin, Bell, Globe, Sparkles, Download, Share, Smartphone, Check, X,
   Settings as SettingsIcon, ChevronLeft, ChevronRight, BellOff,
   Sun, CircleDot, HandHeart, CalendarDays, MoonStar, Star
@@ -13,6 +13,7 @@ import {
 
 const QiblaMap = lazy(() => import('./QiblaMap'));
 const QuranView = lazy(() => import('./Quran'));
+const CommunityView = lazy(() => import('./Community'));
 const Tools = {
   azkar: lazy(() => import('./Tools').then(m => ({ default: m.AzkarView }))),
   tasbih: lazy(() => import('./Tools').then(m => ({ default: m.TasbihView }))),
@@ -215,7 +216,7 @@ export default function App() {
   const [view, setView] = useState(() => {
     // Home-screen shortcuts open a specific tab via ?view=
     const v = new URLSearchParams(window.location.search).get('view');
-    return ['home', 'prayers', 'qibla', 'quran', 'scanner', 'settings', ...Object.keys(Tools)].includes(v) ? v : 'home';
+    return ['home', 'prayers', 'qibla', 'quran', 'community', 'scanner', 'settings', ...Object.keys(Tools)].includes(v) ? v : 'home';
   });
   const [settings, setSettings] = useState(() => storage.get('settings', {
     method: 2,
@@ -361,6 +362,7 @@ export default function App() {
             })}
           </Suspense>
         )}
+        {view === 'community' && <Suspense fallback={<LoadingDots label="Loading the community" />}><CommunityView /></Suspense>}
         {view === 'scanner' && <ScannerView />}
         {view === 'settings' && (
           <SettingsView settings={settings} setSettings={setSettings} requestLocation={requestLocation} />
@@ -1042,6 +1044,7 @@ function BottomNav({ view, setView }) {
     { id: 'prayers',  icon: Bell,      label: 'Prayers' },
     { id: 'qibla',    icon: Compass,   label: 'Qibla' },
     { id: 'quran',    icon: BookOpen,  label: 'Quran' },
+    { id: 'community', icon: Users,    label: 'Ummah' },
     { id: 'scanner',  icon: ScanLine,  label: 'Scan' }
   ];
   return (
