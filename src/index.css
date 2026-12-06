@@ -1218,3 +1218,53 @@ input, select {
 .pillar-n { font-family: 'Cormorant Garamond', serif; font-size: 20px; font-weight: 600; color: var(--gold); }
 .pillar-t { font-size: 12px; font-weight: 600; color: var(--emerald); }
 .pillar-d { font-size: 10px; color: var(--ink-soft); line-height: 1.35; margin-top: 2px; }
+
+/* ===================== Quran reader ===================== */
+.quran-continue { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-bottom: 22px; border-radius: 14px; background: var(--emerald); color: var(--cream); text-align: left; box-shadow: var(--shadow-card); }
+.quran-continue > div { flex: 1; }
+.quran-continue-label { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold-light); }
+.quran-continue-title { font-size: 16px; font-weight: 500; }
+
+.quran-reader { padding-bottom: 96px; }
+.quran-top { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.quran-top-title { flex: 1; text-align: center; }
+.quran-top-name { font-family: 'Cormorant Garamond', serif; font-size: 22px; font-weight: 600; color: var(--emerald); line-height: 1.2; }
+.quran-top-meta { font-size: 12px; color: var(--ink-faint); }
+
+.surah-banner { position: relative; text-align: center; padding: 18px 28px 14px; margin: 0 6px 10px; border: 1.5px solid var(--gold); border-radius: 6px; background: var(--paper); outline: 1px solid var(--gold-light); outline-offset: 4px; }
+.surah-banner::before, .surah-banner::after { content: '۞'; position: absolute; top: 50%; transform: translateY(-50%); color: var(--gold); font-size: 22px; }
+.surah-banner::before { left: 8px; }
+.surah-banner::after { right: 8px; }
+.surah-banner-ar { font-family: 'Amiri', serif; font-size: 30px; color: var(--emerald); line-height: 1.5; }
+.surah-banner-meta { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold-deep); }
+.quran-bismillah { font-family: 'Amiri', serif; font-size: 26px; text-align: center; color: var(--ink); margin: 22px 0 8px; line-height: 1.8; }
+
+.quran-verse { padding: 16px 6px; border-bottom: 1px solid var(--rule); transition: background 0.3s; border-radius: 8px; scroll-margin: 90px; }
+.quran-verse.current { background: rgba(176, 141, 71, 0.12); }
+.quran-verse-ar { font-family: 'Amiri', serif; font-size: 26px; line-height: 2.1; text-align: right; color: var(--ink); }
+.ayah-num { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; margin: 0 4px; vertical-align: middle; font-family: 'Amiri', serif; font-size: 15px; color: var(--emerald); background: var(--paper); border: 1.5px solid var(--gold); border-radius: 50%; box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--gold-light); padding: 0; line-height: 1; cursor: pointer; }
+.quran-verse.current .ayah-num { background: var(--emerald); color: var(--cream); }
+.quran-verse-tr { font-size: 15px; line-height: 1.65; color: var(--ink-soft); margin-top: 8px; }
+.quran-verse-n { font-size: 11px; font-weight: 600; color: var(--gold-deep); margin-right: 8px; }
+.quran-nav { display: flex; justify-content: space-between; gap: 10px; margin: 24px 0 8px; }
+.quran-nav .btn-secondary { display: inline-flex; align-items: center; gap: 4px; }
+
+.quran-player { position: fixed; left: 0; right: 0; max-width: 720px; margin: 0 auto; bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 9; display: grid; grid-template-columns: 52px 1fr auto 1fr 52px; grid-template-rows: auto auto; align-items: center; justify-items: center; padding: 8px 14px 6px; background: var(--emerald); color: var(--cream); box-shadow: 0 -8px 24px -12px rgba(0,0,0,0.35); border-radius: 18px 18px 0 0; }
+.qp-btn, .qp-speed { background: none; border: none; color: var(--cream); width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+.qp-btn.on { color: var(--gold-light); background: rgba(255,255,255,0.08); }
+.qp-speed { font-size: 13px; font-weight: 600; border: 1px solid rgba(244,237,224,0.35); width: 46px; height: 30px; border-radius: 15px; }
+.qp-play { width: 54px; height: 54px; border-radius: 50%; border: none; background: var(--gold); color: var(--emerald-deep); display: flex; align-items: center; justify-content: center; }
+.qp-play:disabled { opacity: 0.5; }
+.qp-caption { grid-column: 1 / -1; font-size: 11px; letter-spacing: 0.06em; color: rgba(244,237,224,0.75); margin-top: 2px; }
+
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(8, 43, 32, 0.45); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 720px; max-height: 82vh; overflow-y: auto; background: var(--paper); border-radius: 20px 20px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.sheet-title { font-family: 'Cormorant Garamond', serif; font-size: 22px; font-weight: 600; color: var(--emerald); }
+.sheet-label { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold-deep); margin: 16px 0 8px; }
+.sheet-list { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+.sheet-list button { text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--rule); background: var(--cream); color: var(--ink); font-size: 14px; }
+.sheet-list button small { color: var(--ink-faint); }
+.sheet-list button.active { border-color: var(--emerald); background: var(--emerald); color: var(--cream); }
+.sheet-list button.active small { color: var(--gold-light); }
+.sheet-select { width: 100%; margin-bottom: 8px; }

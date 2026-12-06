@@ -6,7 +6,7 @@
    - Quran.com / Aladhan API: network first, fall back to the last response
    Open Food Facts is not cached, so a scan always shows current data. */
 
-const VERSION = 'noor-v1.3';
+const VERSION = 'noor-v1.4';
 const SHELL = `${VERSION}-shell`;
 const RUNTIME = `${VERSION}-runtime`;
 const FONTS = 'noor-fonts';

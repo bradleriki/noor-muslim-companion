@@ -17,7 +17,7 @@ android {
         applicationId "app.noor.companion"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode = noorBuild.toInteger()
-        versionName = "1.3.${noorBuild}"
+        versionName = "1.4.${noorBuild}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
