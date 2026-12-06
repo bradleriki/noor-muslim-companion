@@ -1041,3 +1041,38 @@ input, select {
 /* Android app scanner */
 .native-scan { display: flex; flex-direction: column; align-items: center; width: 100%; }
 .native-scan-btn { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; }
+
+/* Qibla map */
+.qibla-map-card {
+  align-self: stretch;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+  padding: 10px 10px 14px;
+  margin-bottom: 28px;
+}
+.qibla-map-loading { aspect-ratio: 600 / 410; }
+.qibla-map { display: block; width: 100%; height: auto; }
+.qm-sea { fill: #e9efe9; }
+.qm-sphere { fill: #e3ebe5; }
+.qm-graticule { fill: none; stroke: #0d3d2e; stroke-opacity: 0.06; stroke-width: 0.6; }
+.qm-land { fill: #c9dacd; stroke: none; }
+.qm-borders { fill: none; stroke: #f8f5ee; stroke-width: 0.8; }
+.qm-route-shadow { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; stroke-opacity: 0.7; }
+.qm-route { fill: none; stroke: var(--emerald); stroke-width: 2.6; stroke-dasharray: 2 7; stroke-linecap: round; animation: qm-dash 1.2s linear infinite; }
+@keyframes qm-dash { to { stroke-dashoffset: -18; } }
+.qm-kaaba-halo { fill: var(--gold); fill-opacity: 0.22; }
+.qm-kaaba { fill: #1b1b1b; }
+.qm-kaaba-band { fill: var(--gold); }
+.qm-you { fill: var(--emerald); stroke: #fff; stroke-width: 2.5; }
+.qm-you-pulse { fill: var(--emerald); fill-opacity: 0.18; transform-box: fill-box; transform-origin: center; animation: qm-pulse 2s ease-out infinite; }
+@keyframes qm-pulse { from { transform: scale(0.5); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+.qm-label { font-family: 'Inter', sans-serif; font-size: 15px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+.qibla-map-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 8px 0; }
+.qibla-map-stats > div + div { border-left: 1px solid var(--rule); padding-left: 14px; }
+.qm-stat { font-family: 'Cormorant Garamond', serif; font-size: 28px; font-weight: 600; color: var(--emerald); line-height: 1.1; }
+.qm-stat small { font-size: 15px; color: var(--gold); font-family: 'Inter', sans-serif; font-weight: 500; margin-left: 2px; }
+.qm-stat-label { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+.qm-note { font-size: 11.5px; color: var(--ink-faint); padding: 10px 8px 0; line-height: 1.45; }
+@media (prefers-reduced-motion: reduce) { .qm-route, .qm-you-pulse { animation: none; } }

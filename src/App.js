@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, Suspense, lazy } from 'react';
 import {
   Compass, BookOpen, ScanLine, Home,
   MapPin, Bell, Globe, Sparkles, Download, Share, Smartphone, Check, X,
@@ -9,6 +9,8 @@ import {
   isNative, syncPrayerNotifications, notificationStatus, requestNotificationPermission,
   openExactAlarmSettings, sendTestNotification, onAppResume, onBackButton, exitApp
 } from './native';
+
+const QiblaMap = lazy(() => import('./QiblaMap'));
 
 /* =============================================================
    NOOR — Muslim Companion
@@ -537,6 +539,11 @@ function QiblaView({ settings, requestLocation }) {
   return (
     <div className="qibla-stage">
       <div className="section-label" style={{ alignSelf: 'stretch' }}>Direction to Mecca</div>
+
+      <Suspense fallback={<div className="qibla-map-card qibla-map-loading" />}>
+        <QiblaMap lat={settings.location.lat} lon={settings.location.lon}
+          kaabaLat={KAABA_LAT} kaabaLon={KAABA_LON} bearing={qiblaBearing} />
+      </Suspense>
 
       <div className="qibla-compass">
         <div className="compass-ring"></div>
