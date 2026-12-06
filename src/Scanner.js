@@ -4,6 +4,7 @@ import {
   ChevronDown, ChevronUp, RefreshCw, ShieldCheck, Trash2, Info
 } from 'lucide-react';
 import { findIngredients, verdict, LEVELS, STRICTNESS, INGREDIENTS } from './halalKnowledge';
+import { codeVariants, validGtin, upcEToUpcA } from './barcode';
 
 /* =============================================================
    HALAL SCANNER (v1.1)
@@ -34,7 +35,7 @@ function timeAgo(ms) {
 
 const STATUS_ICON = { haram: '✗', avoid: '✗', mushbooh: '!', clear: '✓', unknown: '?' };
 
-async function fetchProduct(code) {
+async function fetchOne(code) {
   const fields = [
     'code', 'product_name', 'product_name_en', 'brands', 'image_front_small_url',
     'ingredients_text', 'ingredients_text_en', 'ingredients_analysis_tags', 'labels_tags', 'labels',
@@ -45,6 +46,15 @@ async function fetchProduct(code) {
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const d = await r.json();
   return d.status === 1 ? d.product : null;
+}
+
+// Try every equivalent form of the code (UPC-A / EAN-13 / GTIN-14 / UPC-E).
+async function fetchProduct(code) {
+  for (const c of codeVariants(code)) {
+    const p = await fetchOne(c);
+    if (p) return { product: p, code: c };
+  }
+  return null;
 }
 
 export default function ScannerView() {
@@ -70,9 +80,9 @@ export default function ScannerView() {
     setNotFound(null);
     setProduct(null);
     try {
-      const p = await fetchProduct(code);
-      if (!p) { setNotFound(code); return; }
-      setProduct({ ...p, code, fetchedAt: Date.now() });
+      const hit = await fetchProduct(code);
+      if (!hit) { setNotFound(code); return; }
+      setProduct({ ...hit.product, code: hit.code, fetchedAt: Date.now() });
     } catch {
       setError('Network error — could not reach Open Food Facts. Check your connection and try again.');
     } finally {
@@ -104,7 +114,7 @@ export default function ScannerView() {
         <CameraScanner active={scanning} onDetected={lookup} onUnavailable={() => setMode('manual')} />
       )}
 
-      {mode === 'manual' && !product && (
+      {mode === 'manual' && !product && !notFound && (
         <div className="scanner-frame">
           <div className="scanner-frame-corner tl"></div>
           <div className="scanner-frame-corner tr"></div>
@@ -114,7 +124,7 @@ export default function ScannerView() {
         </div>
       )}
 
-      {!product && (
+      {!product && !notFound && (
         <>
           <div className="scan-mode-toggle">
             <button className={mode === 'camera' ? 'active' : ''} onClick={() => { setMode('camera'); setNotFound(null); setError(null); }}>
@@ -151,6 +161,14 @@ export default function ScannerView() {
         <div className="scan-result">
           <div className="scan-result-status unknown">? Not in database</div>
           <div className="scan-result-product">Barcode {notFound}</div>
+          <p className="scan-small" style={{ marginBottom: 10 }}>
+            Check this matches the number printed under the barcode. If it doesn't, correct it here:
+          </p>
+          <form className="scan-manual" style={{ padding: 0, marginBottom: 14 }} onSubmit={e => { e.preventDefault(); lookup(barcode); }}>
+            <input className="surah-search" style={{ marginBottom: 0, flex: 1 }} value={barcode}
+              onChange={e => setBarcode(e.target.value)} inputMode="numeric" autoComplete="off" aria-label="Barcode number" />
+            <button className="btn-primary" type="submit" disabled={loading}>Look up</button>
+          </form>
           <p className="scan-small">
             This product isn't in Open Food Facts yet, so we can't read its ingredients.
             Check the pack for a halal certification logo, or add the product at{' '}
@@ -231,7 +249,8 @@ function analyze(product, strictness) {
    Decoding: the browser's own BarcodeDetector where it supports retail barcodes
    (Android Chrome), otherwise ZXing-C++ compiled to WebAssembly (iPhone, desktop).
    The .wasm file is served from /wasm/ (copied by scripts/copy-wasm.js). */
-const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
+// Retail product barcodes only (Code 128 etc. are batch/shipping codes on the same pack).
+const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 let detectorPromise = null;
 
 function getDetector() {
@@ -258,7 +277,10 @@ function getDetector() {
 
 // Prefer EAN/UPC results; ignore anything that is not a plausible product code.
 function pickCode(results) {
-  const codes = (results || []).map(r => String(r.rawValue || '').trim()).filter(v => /^\d{6,14}$/.test(v));
+  const codes = (results || [])
+    .filter(r => !r.format || FORMATS.includes(r.format))
+    .map(r => String(r.rawValue || '').trim())
+    .filter(c => validGtin(c) || upcEToUpcA(c));
   return codes[0] || null;
 }
 
@@ -342,12 +364,16 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
         setState('live');
         hintTimer = setTimeout(() => !cancelled && setSlowHint(true), 8000);
 
+        let last = null;
         const tick = async () => {
           if (cancelled) return;
           try {
             if (video.readyState >= 2 && video.videoWidth) {
               const code = pickCode(await detector.detect(video));
-              if (code && !cancelled) {
+              // Accept only after the same code is read twice in a row (guards against misreads).
+              const confirmed = code && code === last;
+              last = code;
+              if (confirmed && !cancelled) {
                 cancelled = true;
                 if (navigator.vibrate) navigator.vibrate(60);
                 stop();
