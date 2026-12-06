@@ -7,15 +7,17 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// CI passes the run number so every build can be installed over the previous one.
+def noorBuild = (project.findProperty('noorVersionCode') ?: '1').toString()
+
 android {
     namespace = "app.noor.companion"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "app.noor.companion"
         minSdkVersion rootProject.ext.minSdkVersion
-        // CI passes the run number so every build can be installed over the previous one.
-        versionCode (project.findProperty('noorVersionCode') ?: '1').toInteger()
-        versionName "1.3.${project.findProperty('noorVersionCode') ?: '0'}"
+        versionCode = noorBuild.toInteger()
+        versionName = "1.3.${noorBuild}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
