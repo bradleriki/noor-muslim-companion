@@ -42,12 +42,45 @@ let resourcesPromise = null;
 function loadResources() {
   if (!resourcesPromise) {
     resourcesPromise = Promise.all([
-      getJSON(`${API}/resources/recitations?language=en`).then(d => d.recitations || []),
+      // Whole-surah reciters (continuous audio); fall back to the verse-by-verse list.
+      getJSON(`${API}/resources/chapter_reciters?language=en`)
+        .then(d => (d.reciters || []).map(normReciter))
+        .then(list => (list.length ? list : Promise.reject(new Error('empty'))))
+        .catch(() => getJSON(`${API}/resources/recitations?language=en`).then(d => (d.recitations || []).map(normReciter))),
       getJSON(`${API}/resources/translations?language=en`).then(d => d.translations || [])
     ]);
     resourcesPromise.catch(() => { resourcesPromise = null; });
   }
   return resourcesPromise;
+}
+
+function normReciter(r) {
+  const style = r.style && typeof r.style === 'object' ? r.style.name : r.style;
+  return {
+    id: r.id,
+    name: (r.translated_name && r.translated_name.name) || r.reciter_name || r.name || `Reciter ${r.id}`,
+    style: style && style !== 'null' ? style : null
+  };
+}
+
+// The whole surah as one recording, with where each verse starts and ends.
+// One continuous file keeps playing with the screen locked, which a chain of
+// per-verse files does not (Android won't start new audio in the background).
+export async function loadChapterAudio(reciter, chapter) {
+  const d = await getJSON(`${API}/chapter_recitations/${reciter}/${chapter}?segments=true`);
+  const f = d.audio_file || (d.audio_files && d.audio_files[0]);
+  if (!f || !f.audio_url) return null;
+  const list = f.timestamps || f.verse_timings || [];
+  const timings = {};
+  list.forEach(t => {
+    const key = t.verse_key || t.verseKey;
+    const from = t.timestamp_from ?? t.timestampFrom;
+    const to = t.timestamp_to ?? t.timestampTo;
+    if (!key || from == null || to == null) return;
+    const n = Number(String(key).split(':')[1]);
+    if (n) timings[n] = [Number(from), Number(to)];
+  });
+  return { url: audioUrl(f.audio_url), timings, timed: Object.keys(timings).length > 0 };
 }
 
 async function loadChapter(chapter, translation, reciter) {
@@ -156,6 +189,7 @@ function SurahReader({ surah, startVerse, surahs, onOpen, onBack }) {
   const [buffering, setBuffering] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [topVerse, setTopVerse] = useState(startVerse || 1);
+  const [chapterAudio, setChapterAudio] = useState(null);   // { url, timings } or null
   const audioRef = useRef(null);
   const verseRefs = useRef([]);
   const autoScroll = useRef(true);
@@ -171,6 +205,15 @@ function SurahReader({ surah, startVerse, surahs, onOpen, onBack }) {
       .catch(e => { if (alive) setError(e.message || 'Could not load this surah'); });
     return () => { alive = false; };
   }, [surah.id, prefs.translation, prefs.reciter, prefs.showTranslation]);
+
+  useEffect(() => {
+    let alive = true;
+    setChapterAudio(null);
+    loadChapterAudio(prefs.reciter, surah.id)
+      .then(c => { if (alive) setChapterAudio(c && c.timed ? c : null); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [surah.id, prefs.reciter]);
 
   // Jump to the starting verse once loaded.
   useEffect(() => {
@@ -199,27 +242,59 @@ function SurahReader({ surah, startVerse, surahs, onOpen, onBack }) {
     return () => { a.pause(); a.src = ''; };
   }, []);
 
+  const scrollTo = i => {
+    if (!autoScroll.current || document.hidden) return;
+    const el = verseRefs.current[i];
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
   const playIndex = useCallback(i => {
     const a = audioRef.current;
     const v = verses && verses[i];
-    if (!a || !v || !v.audio) return;
-    setCurrent(i);
-    a.src = v.audio;
+    if (!a || !v) return;
+    const t = chapterAudio && chapterAudio.timings[v.n];
+    let seekTo = null;
+    if (t) {
+      setCurrent(i);
+      if (a.src !== chapterAudio.url) a.src = chapterAudio.url;
+      seekTo = (t[0] + 15) / 1000;   // just inside the verse, clear of rounding
+      a.currentTime = seekTo;
+    } else {
+      if (!v.audio) return;
+      setCurrent(i);
+      a.src = v.audio;
+    }
     a.playbackRate = prefs.speed;
     setBuffering(true);
-    a.play().then(() => setPlaying(true)).catch(() => { setPlaying(false); setBuffering(false); });
-    if (autoScroll.current) {
-      const el = verseRefs.current[i];
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [verses, prefs.speed]);
+    a.play().then(() => {
+      setPlaying(true);
+      // play() on a finished recording rewinds to the start: put it back on the verse.
+      if (seekTo != null && Math.abs(a.currentTime - seekTo) > 0.3) a.currentTime = seekTo;
+    }).catch(() => { setPlaying(false); setBuffering(false); });
+    scrollTo(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verses, prefs.speed, chapterAudio]);
 
   // Next verse when one ends, honouring repeat.
   useEffect(() => {
     const a = audioRef.current;
     if (!a) return;
+    const continuous = chapterAudio && a.src === chapterAudio.url;
+    const onTime = () => {
+      if (!continuous || !verses) return;
+      const ms = a.currentTime * 1000;
+      const cur = current != null && verses[current] && chapterAudio.timings[verses[current].n];
+      if (prefs.repeat === 'verse' && cur && ms >= cur[1] - 40) { a.currentTime = (cur[0] + 15) / 1000; return; }
+      if (cur && ms >= cur[0] && ms < cur[1]) return;
+      const i = verses.findIndex(v => { const t = chapterAudio.timings[v.n]; return t && ms >= t[0] && ms < t[1]; });
+      if (i >= 0 && i !== current) { setCurrent(i); scrollTo(i); }
+    };
     const onEnded = () => {
       if (current == null || !verses) return;
+      if (continuous) {
+        if (prefs.repeat === 'surah' || prefs.repeat === 'verse') return playIndex(prefs.repeat === 'verse' ? current : 0);
+        return setPlaying(false);
+      }
       if (prefs.repeat === 'verse') return playIndex(current);
       if (current + 1 < verses.length) return playIndex(current + 1);
       if (prefs.repeat === 'surah') return playIndex(0);
@@ -230,37 +305,40 @@ function SurahReader({ surah, startVerse, surahs, onOpen, onBack }) {
     const onPause = () => setPlaying(false);
     const onPlay = () => setPlaying(true);
     a.addEventListener('ended', onEnded);
+    a.addEventListener('timeupdate', onTime);
     a.addEventListener('playing', onPlaying);
     a.addEventListener('waiting', onWaiting);
     a.addEventListener('pause', onPause);
     a.addEventListener('play', onPlay);
     return () => {
       a.removeEventListener('ended', onEnded);
+      a.removeEventListener('timeupdate', onTime);
       a.removeEventListener('playing', onPlaying);
       a.removeEventListener('waiting', onWaiting);
       a.removeEventListener('pause', onPause);
       a.removeEventListener('play', onPlay);
     };
-  }, [current, verses, prefs.repeat, playIndex]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, verses, prefs.repeat, playIndex, chapterAudio]);
 
   // Speed changes apply immediately.
   useEffect(() => { if (audioRef.current) audioRef.current.playbackRate = prefs.speed; }, [prefs.speed]);
 
   // Preload the next verse for gapless-ish playback.
   useEffect(() => {
-    if (current == null || !verses || !verses[current + 1] || !verses[current + 1].audio) return;
+    if (chapterAudio || current == null || !verses || !verses[current + 1] || !verses[current + 1].audio) return;
     const next = new Audio();
     next.preload = 'auto';
     next.src = verses[current + 1].audio;
-  }, [current, verses]);
+  }, [current, verses, chapterAudio]);
 
-  // Reciter changed while playing: restart the current verse with the new voice.
-  const prevReciter = useRef(prefs.reciter);
+  // Whole-surah audio arrived (or the reciter changed) while playing: carry on
+  // from the same verse in the continuous recording.
   useEffect(() => {
-    if (prevReciter.current !== prefs.reciter && verses && current != null && playing) playIndex(current);
-    prevReciter.current = prefs.reciter;
+    const a = audioRef.current;
+    if (a && chapterAudio && playing && current != null && a.src !== chapterAudio.url) playIndex(current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verses]);
+  }, [chapterAudio]);
 
   // Lock screen / notification controls (Media Session API).
   const [reciterName, setReciterName] = useState(prefs.reciter === 7 ? 'Mishary Rashid Alafasy' : '');
@@ -268,7 +346,7 @@ function SurahReader({ surah, startVerse, surahs, onOpen, onBack }) {
     let alive = true;
     loadResources().then(([recs]) => {
       const r = recs.find(x => x.id === prefs.reciter);
-      if (alive && r) setReciterName(r.reciter_name);
+      if (alive && r) setReciterName(r.name);
     }).catch(() => {});
     return () => { alive = false; };
   }, [prefs.reciter]);
@@ -297,15 +375,19 @@ function SurahReader({ surah, startVerse, surahs, onOpen, onBack }) {
     const ms = typeof navigator !== 'undefined' && navigator.mediaSession;
     if (!ms) return;
     const set = (action, fn) => { try { ms.setActionHandler(action, fn); } catch {} };
+    // Re-registered whenever the verse or play state changes: Android can rebuild
+    // the lock-screen card, and a rebuilt card must still be wired to the player.
     set('play', () => controls.current.play());
     set('pause', () => controls.current.pause());
     set('previoustrack', () => controls.current.step(-1));
     set('nexttrack', () => controls.current.step(1));
     set('stop', () => controls.current.pause());
-    return () => {
-      ['play', 'pause', 'previoustrack', 'nexttrack', 'stop'].forEach(a => set(a, null));
-      try { ms.metadata = null; ms.playbackState = 'none'; } catch {}
-    };
+  }, [current, playing, chapterAudio]);
+  useEffect(() => () => {
+    const ms = typeof navigator !== 'undefined' && navigator.mediaSession;
+    if (!ms) return;
+    ['play', 'pause', 'previoustrack', 'nexttrack', 'stop'].forEach(a => { try { ms.setActionHandler(a, null); } catch {} });
+    try { ms.metadata = null; ms.playbackState = 'none'; } catch {}
   }, []);
 
   const togglePlay = () => {
@@ -432,7 +514,7 @@ function ReaderSettings({ prefs, setPrefs, onClose }) {
               {recitations.map(r => (
                 <button key={r.id} className={prefs.reciter === r.id ? 'active' : ''}
                   onClick={() => setPrefs(p => ({ ...p, reciter: r.id }))}>
-                  {r.reciter_name}{r.style ? <small> · {r.style}</small> : null}
+                  {r.name}{r.style ? <small> · {r.style}</small> : null}
                 </button>
               ))}
             </div>
