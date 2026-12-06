@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   Compass, BookOpen, ScanLine, Home,
-  MapPin, Camera, Bell, Globe, Sparkles
+  MapPin, Bell, Globe, Sparkles
 } from 'lucide-react';
+import ScannerView from './Scanner';
 
 /* =============================================================
    NOOR — Muslim Companion
@@ -11,7 +12,7 @@ import {
    2. Prayer times (from Aladhan API)
    3. Qibla compass (great-circle bearing to Mecca)
    4. Quran reader (Surah list + verses, from Quran.com API)
-   5. Halal scanner (Open Food Facts barcode lookup)
+   5. Halal scanner (camera barcode scan + ingredient inspector, see Scanner.js)
    ============================================================= */
 
 const KAABA_LAT = 21.4225;
@@ -102,29 +103,6 @@ const DAILY_VERSES = [
 function todayVerse() {
   const day = Math.floor(Date.now() / 86400000);
   return DAILY_VERSES[day % DAILY_VERSES.length];
-}
-
-/* ---------------- Haram / questionable ingredient flagging ---------------- */
-const HARAM_KEYWORDS = [
-  'pork', 'lard', 'bacon', 'ham', 'gelatin', 'gelatine',
-  'alcohol', 'ethanol', 'wine', 'rum', 'beer',
-  'pepsin', 'rennet'
-];
-const MUSHBOOH_KEYWORDS = [
-  'mono- and diglycerides', 'monoglycerides', 'diglycerides',
-  'glycerol', 'glycerin', 'lecithin', 'emulsifier',
-  'natural flavor', 'natural flavour', 'e120', 'e441', 'e542',
-  'enzymes', 'shortening', 'whey'
-];
-
-function analyzeIngredients(text) {
-  if (!text) return { status: 'unknown', flags: [] };
-  const lower = text.toLowerCase();
-  const haramHits = HARAM_KEYWORDS.filter(k => lower.includes(k));
-  const mushboohHits = MUSHBOOH_KEYWORDS.filter(k => lower.includes(k));
-  if (haramHits.length) return { status: 'haram', flags: haramHits };
-  if (mushboohHits.length) return { status: 'mushbooh', flags: mushboohHits };
-  return { status: 'halal', flags: [] };
 }
 
 /* =============================================================
@@ -600,106 +578,6 @@ function SurahDetail({ surah, onBack }) {
 }
 
 /* =============================================================
-   SCANNER VIEW (manual barcode entry for v1; camera scan is Phase 2)
-   ============================================================= */
-function ScannerView() {
-  const [barcode, setBarcode] = useState('');
-  const [result, setResult] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-
-  async function lookup() {
-    if (!barcode.trim()) return;
-    setLoading(true);
-    setError(null);
-    setResult(null);
-    try {
-      const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${barcode.trim()}.json`);
-      const d = await r.json();
-      if (d.status !== 1) {
-        setError('Product not found in Open Food Facts database.');
-      } else {
-        const product = d.product;
-        const ingredients = product.ingredients_text_en || product.ingredients_text || '';
-        const analysis = analyzeIngredients(ingredients);
-        setResult({
-          name: product.product_name || 'Unnamed Product',
-          brand: product.brands || '',
-          ingredients,
-          ...analysis
-        });
-      }
-    } catch (e) {
-      setError('Network error — could not reach the database.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <div className="scanner-stage">
-      <div className="section-label" style={{ alignSelf: 'stretch' }}>Halal Check</div>
-
-      <div className="scanner-frame">
-        <div className="scanner-frame-corner tl"></div>
-        <div className="scanner-frame-corner tr"></div>
-        <div className="scanner-frame-corner bl"></div>
-        <div className="scanner-frame-corner br"></div>
-        <Camera size={48} color="var(--gold)" />
-      </div>
-
-      <p style={{ fontSize: 13, color: 'var(--ink-faint)', marginBottom: 16, padding: '0 20px' }}>
-        Camera scanning coming soon. Enter a product barcode below to check its ingredients.
-      </p>
-
-      <div style={{ display: 'flex', gap: 8, padding: '0 20px', marginBottom: 16 }}>
-        <input
-          className="surah-search"
-          style={{ marginBottom: 0, flex: 1 }}
-          placeholder="Enter barcode (e.g. 5449000000996)"
-          value={barcode}
-          onChange={e => setBarcode(e.target.value)}
-          inputMode="numeric"
-        />
-        <button className="btn-primary" onClick={lookup} disabled={loading}>
-          {loading ? '...' : 'Check'}
-        </button>
-      </div>
-
-      {error && <div className="error" style={{ margin: '0 20px' }}>{error}</div>}
-
-      {result && (
-        <div className="scan-result">
-          <div className={`scan-result-status ${result.status}`}>
-            {result.status === 'halal' && <>✓ Likely Halal</>}
-            {result.status === 'haram' && <>✗ Contains Haram</>}
-            {result.status === 'mushbooh' && <>! Questionable</>}
-          </div>
-          <div className="scan-result-product">{result.name}</div>
-          {result.brand && <div style={{ fontSize: 12, color: 'var(--ink-faint)', letterSpacing: '0.1em' }}>{result.brand}</div>}
-          {result.flags.length > 0 && (
-            <div className="scan-result-flag">
-              <strong>Flagged ingredients:</strong> {result.flags.join(', ')}
-            </div>
-          )}
-          {result.ingredients && (
-            <div className="scan-result-flag" style={{ fontSize: 11, color: 'var(--ink-faint)' }}>
-              <strong>All ingredients:</strong> {result.ingredients}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="scan-disclaimer">
-        <strong>Important:</strong> This is an automated screening tool and not a halal certification.
-        Ingredients can be sourced from halal or non-halal origins, and recipes change.
-        Always verify with the manufacturer or look for certified halal logos before consuming.
-      </div>
-    </div>
-  );
-}
-
-/* =============================================================
    SETTINGS VIEW
    ============================================================= */
 function SettingsView({ settings, setSettings, requestLocation }) {
@@ -744,7 +622,7 @@ function SettingsView({ settings, setSettings, requestLocation }) {
         <div className="setting-row">
           <div>
             <div className="setting-label">Noor</div>
-            <div className="setting-desc">v1.0 · Built with care</div>
+            <div className="setting-desc">v1.1 · Built with care</div>
           </div>
           <Sparkles size={18} color="var(--gold)" />
         </div>
