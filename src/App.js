@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   Compass, BookOpen, ScanLine, Home,
-  MapPin, Camera, Bell, Globe, Sparkles
+  MapPin, Bell, Globe, Sparkles, Download, Share, Smartphone, Check, X,
+  Settings as SettingsIcon
 } from 'lucide-react';
+import ScannerView from './Scanner';
 
 /* =============================================================
    NOOR — Muslim Companion
@@ -11,7 +13,7 @@ import {
    2. Prayer times (from Aladhan API)
    3. Qibla compass (great-circle bearing to Mecca)
    4. Quran reader (Surah list + verses, from Quran.com API)
-   5. Halal scanner (Open Food Facts barcode lookup)
+   5. Halal scanner (camera barcode scan + ingredient inspector, see Scanner.js)
    ============================================================= */
 
 const KAABA_LAT = 21.4225;
@@ -29,6 +31,47 @@ const storage = {
     try { localStorage.setItem(`noor:${key}`, JSON.stringify(value)); } catch {}
   }
 };
+
+/* ---------------- Prayer times: monthly cache for offline use ---------------- */
+function monthKey(lat, lon, method, date) {
+  return `prayers:${lat.toFixed(2)},${lon.toFixed(2)}:${method}:${date.getFullYear()}-${date.getMonth() + 1}`;
+}
+
+function cleanDay(day) {
+  // Calendar timings look like "05:12 (+03)" – strip the timezone suffix.
+  const timings = {};
+  for (const [k, v] of Object.entries(day.timings || {})) timings[k] = String(v).replace(/\s*\(.*\)\s*$/, '');
+  return { ...day, timings };
+}
+
+function getCachedDay(lat, lon, method, date) {
+  const month = storage.get(monthKey(lat, lon, method, date), null);
+  return month ? month[date.getDate() - 1] || null : null;
+}
+
+async function fetchPrayerMonth(lat, lon, method, date) {
+  const key = monthKey(lat, lon, method, date);
+  const cached = storage.get(key, null);
+  if (cached && navigator.onLine === false) return cached;
+  const url = `https://api.aladhan.com/v1/calendar/${date.getFullYear()}/${date.getMonth() + 1}?latitude=${lat}&longitude=${lon}&method=${method}`;
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('Could not fetch prayer times');
+    const days = (await r.json()).data.map(cleanDay);
+    // Keep only the newest few months to stay well inside localStorage limits.
+    try {
+      Object.keys(localStorage)
+        .filter(k => k.startsWith('noor:prayers:') && k !== `noor:${key}`)
+        .sort().slice(0, -2)
+        .forEach(k => localStorage.removeItem(k));
+    } catch {}
+    storage.set(key, days);
+    return days;
+  } catch (e) {
+    if (cached) return cached;
+    throw e;
+  }
+}
 
 /* ---------------- Qibla math (great-circle bearing) ---------------- */
 function calculateQibla(lat, lon) {
@@ -104,34 +147,15 @@ function todayVerse() {
   return DAILY_VERSES[day % DAILY_VERSES.length];
 }
 
-/* ---------------- Haram / questionable ingredient flagging ---------------- */
-const HARAM_KEYWORDS = [
-  'pork', 'lard', 'bacon', 'ham', 'gelatin', 'gelatine',
-  'alcohol', 'ethanol', 'wine', 'rum', 'beer',
-  'pepsin', 'rennet'
-];
-const MUSHBOOH_KEYWORDS = [
-  'mono- and diglycerides', 'monoglycerides', 'diglycerides',
-  'glycerol', 'glycerin', 'lecithin', 'emulsifier',
-  'natural flavor', 'natural flavour', 'e120', 'e441', 'e542',
-  'enzymes', 'shortening', 'whey'
-];
-
-function analyzeIngredients(text) {
-  if (!text) return { status: 'unknown', flags: [] };
-  const lower = text.toLowerCase();
-  const haramHits = HARAM_KEYWORDS.filter(k => lower.includes(k));
-  const mushboohHits = MUSHBOOH_KEYWORDS.filter(k => lower.includes(k));
-  if (haramHits.length) return { status: 'haram', flags: haramHits };
-  if (mushboohHits.length) return { status: 'mushbooh', flags: mushboohHits };
-  return { status: 'halal', flags: [] };
-}
-
 /* =============================================================
    COMPONENT
    ============================================================= */
 export default function App() {
-  const [view, setView] = useState('home');
+  const [view, setView] = useState(() => {
+    // Home-screen shortcuts open a specific tab via ?view=
+    const v = new URLSearchParams(window.location.search).get('view');
+    return ['home', 'prayers', 'qibla', 'quran', 'scanner', 'settings'].includes(v) ? v : 'home';
+  });
   const [settings, setSettings] = useState(() => storage.get('settings', {
     method: 2,
     location: null,
@@ -159,30 +183,40 @@ export default function App() {
     );
   }, []);
 
-  /* ---------------- Fetch prayer times when location/method changes ---------------- */
+  /* ---------------- Fetch prayer times when location/method changes ----------------
+     Uses Aladhan's monthly calendar and keeps it in localStorage, so prayer
+     times keep working offline for the rest of the month. */
   useEffect(() => {
     if (!settings.location) return;
     const { lat, lon } = settings.location;
-    setLoadingPrayers(true);
-    setPrayerError(null);
     const today = new Date();
-    const dd = String(today.getDate()).padStart(2, '0');
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const yyyy = today.getFullYear();
-    const url = `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${lat}&longitude=${lon}&method=${settings.method}`;
-    fetch(url)
-      .then(r => {
-        if (!r.ok) throw new Error('Could not fetch prayer times');
-        return r.json();
-      })
-      .then(data => {
-        setPrayerData(data.data);
-        if (data.data?.meta?.timezone && !settings.locationName) {
-          setSettings(s => ({ ...s, locationName: data.data.meta.timezone.split('/').pop().replace(/_/g, ' ') }));
+    let cancelled = false;
+
+    const cached = getCachedDay(lat, lon, settings.method, today);
+    if (cached) setPrayerData(cached);
+    setLoadingPrayers(!cached);
+    setPrayerError(null);
+
+    fetchPrayerMonth(lat, lon, settings.method, today)
+      .then(days => {
+        if (cancelled) return;
+        const data = days[today.getDate() - 1];
+        setPrayerData(data);
+        if (data?.meta?.timezone && !settings.locationName) {
+          setSettings(s => ({ ...s, locationName: data.meta.timezone.split('/').pop().replace(/_/g, ' ') }));
+        }
+        // Near month end, fetch next month too so offline use carries over.
+        if (today.getDate() >= 24) {
+          fetchPrayerMonth(lat, lon, settings.method, new Date(today.getFullYear(), today.getMonth() + 1, 1)).catch(() => {});
         }
       })
-      .catch(err => setPrayerError(err.message))
-      .finally(() => setLoadingPrayers(false));
+      .catch(() => {
+        if (!cancelled && !cached) setPrayerError(navigator.onLine === false
+          ? 'You are offline and prayer times for today have not been saved yet. Connect once to download this month.'
+          : 'Could not fetch prayer times');
+      })
+      .finally(() => { if (!cancelled) setLoadingPrayers(false); });
+    return () => { cancelled = true; };
   }, [settings.location, settings.method, settings.locationName]);
 
   /* ---------------- Derived: next prayer ---------------- */
@@ -207,7 +241,7 @@ export default function App() {
      ================================================================= */
   return (
     <div className="app">
-      <Header settings={settings} prayerData={prayerData} />
+      <Header settings={settings} prayerData={prayerData} onSettings={() => setView('settings')} />
       <div className="content">
         {view === 'home' && (
           <HomeView
@@ -247,7 +281,7 @@ export default function App() {
 /* =============================================================
    HEADER
    ============================================================= */
-function Header({ settings, prayerData }) {
+function Header({ settings, prayerData, onSettings }) {
   const today = new Date().toLocaleDateString('en-US', {
     weekday: 'long', month: 'long', day: 'numeric'
   });
@@ -256,6 +290,7 @@ function Header({ settings, prayerData }) {
     : null;
   return (
     <header className="hdr">
+      <button className="hdr-settings" onClick={onSettings} aria-label="Settings"><SettingsIcon size={18} /></button>
       <div className="hdr-brand">N <span className="dot">◆</span> O <span className="dot">◆</span> O <span className="dot">◆</span> R</div>
       <div className="hdr-sub">Muslim Companion</div>
       <div className="hdr-date">
@@ -293,6 +328,7 @@ function HomeView({ settings, requestLocation, prayerData, nextPrayer, loading, 
 
   return (
     <div>
+      <InstallBanner onOpenSettings={() => onNavigate('settings')} />
       {loading && <LoadingDots label="Calculating times" />}
       {error && <div className="error">{error}</div>}
 
@@ -600,106 +636,6 @@ function SurahDetail({ surah, onBack }) {
 }
 
 /* =============================================================
-   SCANNER VIEW (manual barcode entry for v1; camera scan is Phase 2)
-   ============================================================= */
-function ScannerView() {
-  const [barcode, setBarcode] = useState('');
-  const [result, setResult] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-
-  async function lookup() {
-    if (!barcode.trim()) return;
-    setLoading(true);
-    setError(null);
-    setResult(null);
-    try {
-      const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${barcode.trim()}.json`);
-      const d = await r.json();
-      if (d.status !== 1) {
-        setError('Product not found in Open Food Facts database.');
-      } else {
-        const product = d.product;
-        const ingredients = product.ingredients_text_en || product.ingredients_text || '';
-        const analysis = analyzeIngredients(ingredients);
-        setResult({
-          name: product.product_name || 'Unnamed Product',
-          brand: product.brands || '',
-          ingredients,
-          ...analysis
-        });
-      }
-    } catch (e) {
-      setError('Network error — could not reach the database.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <div className="scanner-stage">
-      <div className="section-label" style={{ alignSelf: 'stretch' }}>Halal Check</div>
-
-      <div className="scanner-frame">
-        <div className="scanner-frame-corner tl"></div>
-        <div className="scanner-frame-corner tr"></div>
-        <div className="scanner-frame-corner bl"></div>
-        <div className="scanner-frame-corner br"></div>
-        <Camera size={48} color="var(--gold)" />
-      </div>
-
-      <p style={{ fontSize: 13, color: 'var(--ink-faint)', marginBottom: 16, padding: '0 20px' }}>
-        Camera scanning coming soon. Enter a product barcode below to check its ingredients.
-      </p>
-
-      <div style={{ display: 'flex', gap: 8, padding: '0 20px', marginBottom: 16 }}>
-        <input
-          className="surah-search"
-          style={{ marginBottom: 0, flex: 1 }}
-          placeholder="Enter barcode (e.g. 5449000000996)"
-          value={barcode}
-          onChange={e => setBarcode(e.target.value)}
-          inputMode="numeric"
-        />
-        <button className="btn-primary" onClick={lookup} disabled={loading}>
-          {loading ? '...' : 'Check'}
-        </button>
-      </div>
-
-      {error && <div className="error" style={{ margin: '0 20px' }}>{error}</div>}
-
-      {result && (
-        <div className="scan-result">
-          <div className={`scan-result-status ${result.status}`}>
-            {result.status === 'halal' && <>✓ Likely Halal</>}
-            {result.status === 'haram' && <>✗ Contains Haram</>}
-            {result.status === 'mushbooh' && <>! Questionable</>}
-          </div>
-          <div className="scan-result-product">{result.name}</div>
-          {result.brand && <div style={{ fontSize: 12, color: 'var(--ink-faint)', letterSpacing: '0.1em' }}>{result.brand}</div>}
-          {result.flags.length > 0 && (
-            <div className="scan-result-flag">
-              <strong>Flagged ingredients:</strong> {result.flags.join(', ')}
-            </div>
-          )}
-          {result.ingredients && (
-            <div className="scan-result-flag" style={{ fontSize: 11, color: 'var(--ink-faint)' }}>
-              <strong>All ingredients:</strong> {result.ingredients}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="scan-disclaimer">
-        <strong>Important:</strong> This is an automated screening tool and not a halal certification.
-        Ingredients can be sourced from halal or non-halal origins, and recipes change.
-        Always verify with the manufacturer or look for certified halal logos before consuming.
-      </div>
-    </div>
-  );
-}
-
-/* =============================================================
    SETTINGS VIEW
    ============================================================= */
 function SettingsView({ settings, setSettings, requestLocation }) {
@@ -739,12 +675,14 @@ function SettingsView({ settings, setSettings, requestLocation }) {
         </div>
       </div>
 
+      <InstallApp />
+
       <div className="section-label">About</div>
       <div className="setting-group">
         <div className="setting-row">
           <div>
             <div className="setting-label">Noor</div>
-            <div className="setting-desc">v1.0 · Built with care</div>
+            <div className="setting-desc">v1.2 · Built with care</div>
           </div>
           <Sparkles size={18} color="var(--gold)" />
         </div>
@@ -761,6 +699,94 @@ function SettingsView({ settings, setSettings, requestLocation }) {
         Noor is a personal companion tool, not a religious authority. For matters of fiqh,
         please consult qualified scholars.
       </div>
+    </div>
+  );
+}
+
+/* =============================================================
+   INSTALL AS APP
+   Android/desktop Chrome: uses the captured beforeinstallprompt event.
+   iOS Safari: no prompt API, so show Add to Home Screen steps.
+   ============================================================= */
+function InstallApp() {
+  const isStandalone = () =>
+    window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const [installed, setInstalled] = useState(isStandalone);
+  const [canPrompt, setCanPrompt] = useState(() => !!window.__noorInstallPrompt);
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  useEffect(() => {
+    const ready = () => setCanPrompt(!!window.__noorInstallPrompt);
+    const done = () => { setInstalled(true); setCanPrompt(false); };
+    window.addEventListener('noor:installable', ready);
+    window.addEventListener('appinstalled', done);
+    return () => {
+      window.removeEventListener('noor:installable', ready);
+      window.removeEventListener('appinstalled', done);
+    };
+  }, []);
+
+  async function install() {
+    const e = window.__noorInstallPrompt;
+    if (!e) return;
+    e.prompt();
+    const { outcome } = await e.userChoice;
+    window.__noorInstallPrompt = null;
+    setCanPrompt(false);
+    if (outcome === 'accepted') setInstalled(true);
+  }
+
+  return (
+    <>
+      <div className="section-label">App</div>
+      <div className="setting-group">
+        <div className="setting-row">
+          <div>
+            <div className="setting-label">Install Noor</div>
+            <div className="setting-desc">
+              {installed
+                ? 'Installed — Noor opens from your home screen and works offline.'
+                : isIOS
+                  ? <>In Safari, tap <strong>Share</strong> <Share size={12} style={{ verticalAlign: '-1px' }} /> then <strong>Add to Home Screen</strong>.</>
+                  : canPrompt
+                    ? 'Add Noor to your home screen for quick access and offline use.'
+                    : 'Use your browser menu and choose "Install app" or "Add to Home screen".'}
+            </div>
+          </div>
+          {installed
+            ? <Check size={18} color="var(--emerald)" />
+            : canPrompt
+              ? <button className="btn-secondary" onClick={install}><Download size={12} style={{ verticalAlign: '-1px', marginRight: 6 }} />Install</button>
+              : <Smartphone size={18} color="var(--gold)" />}
+        </div>
+        <div className="setting-row">
+          <div>
+            <div className="setting-label">Offline</div>
+            <div className="setting-desc">
+              Prayer times for this month, the Qibla compass, Surahs you've opened and your scan history
+              work without signal. Scanning a new product needs a connection.
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function InstallBanner({ onOpenSettings }) {
+  const [hidden, setHidden] = useState(() =>
+    storage.get('installBannerDismissed', false) ||
+    window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true);
+  if (hidden) return null;
+  const dismiss = () => { storage.set('installBannerDismissed', true); setHidden(true); };
+  return (
+    <div className="install-banner">
+      <Smartphone size={18} color="var(--gold)" />
+      <button className="install-banner-text" onClick={onOpenSettings}>
+        <strong>Install Noor</strong> on your home screen — works offline.
+      </button>
+      <button className="install-banner-close" onClick={dismiss} aria-label="Dismiss"><X size={16} /></button>
     </div>
   );
 }
