@@ -3,7 +3,7 @@ import {
   Compass, BookOpen, ScanLine, Home, Users,
   MapPin, Bell, Globe, Sparkles, Download, Share, Smartphone, Check, X,
   Settings as SettingsIcon, ChevronLeft, ChevronRight, BellOff,
-  Sun, CircleDot, HandHeart, CalendarDays, MoonStar, Star
+  Sun, CircleDot, HandHeart, CalendarDays, MoonStar, Star, Sunrise, Sunset, CloudSun, Moon
 } from 'lucide-react';
 import ScannerView from './Scanner';
 import { usePlus, PlusSheet, FREE_SCANS_PER_DAY } from './plus';
@@ -517,27 +517,53 @@ function HomeView({ settings, requestLocation, prayerData, nextPrayer, loading, 
 /* =============================================================
    PRAYERS VIEW
    ============================================================= */
-/* Today's five prayers as a ring of five segments, one per prayer. */
-function PrayedRing({ done }) {
-  const r = 46, c = 2 * Math.PI * r, gap = 18;                // gap in degrees between segments
+/* Today's five prayers as a ring of five segments, each with its time-of-day icon. */
+const PRAYER_ICONS = { Fajr: Sunrise, Dhuhr: Sun, Asr: CloudSun, Maghrib: Sunset, Isha: Moon };
+function PrayedRing({ done, nextKey }) {
+  const r = 46, c = 2 * Math.PI * r, gap = 16;               // gap in degrees between segments
   const seg = c * (72 - gap) / 360;
   const all = PRAYERS.every(p => done.includes(p.key));
   const count = PRAYERS.filter(p => done.includes(p.key)).length;
   return (
     <div className={`prayed-ring ${all ? 'all' : ''}`} role="img" aria-label={`${count} of 5 prayers prayed today`}>
       <div className="prayed-ring-dial">
-      <svg viewBox="0 0 120 120">
-        {PRAYERS.map((p, i) => (
-          <circle key={p.key} cx="60" cy="60" r={r} className={`prayed-seg ${done.includes(p.key) ? 'on' : ''}`}
-            strokeDasharray={`${seg} ${c}`} transform={`rotate(${-90 + i * 72 + gap / 2} 60 60)`} />
-        ))}
-      </svg>
-      <div className="prayed-ring-center">
-        {all ? <Check size={26} strokeWidth={2.6} /> : <div className="prayed-ring-num">{count}<span>/5</span></div>}
-        <div className="prayed-ring-label">{all ? 'All five' : 'prayed'}</div>
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <defs>
+            <linearGradient id="prayed-on" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" className="prayed-stop-a" /><stop offset="1" className="prayed-stop-b" />
+            </linearGradient>
+            <linearGradient id="prayed-gold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#e9cf93" /><stop offset="1" stopColor="#a8823c" />
+            </linearGradient>
+          </defs>
+          {all && <circle cx="60" cy="60" r="33" className="prayed-halo" />}
+          {PRAYERS.map((p, i) => {
+            const on = done.includes(p.key);
+            return (
+              <circle key={p.key} cx="60" cy="60" r={r}
+                className={`prayed-seg ${on ? 'on' : ''} ${!on && p.key === nextKey ? 'next' : ''}`}
+                strokeDasharray={`${seg} ${c}`} transform={`rotate(${-90 + i * 72 + gap / 2} 60 60)`} />
+            );
+          })}
+          {PRAYERS.map((p, i) => {
+            const on = done.includes(p.key);
+            const a = (-90 + i * 72 + 36) * Math.PI / 180;
+            const x = 60 + r * Math.cos(a), y = 60 + r * Math.sin(a);
+            const Icon = PRAYER_ICONS[p.key];
+            return (
+              <g key={p.key} className={`prayed-badge ${on ? 'on' : ''} ${!on && p.key === nextKey ? 'next' : ''}`}>
+                <circle cx={x} cy={y} r="11.5" />
+                <Icon x={x - 7} y={y - 7} width="14" height="14" strokeWidth={2} />
+              </g>
+            );
+          })}
+        </svg>
+        <div className="prayed-ring-center">
+          {all ? <Check size={24} strokeWidth={2.8} /> : <div className="prayed-ring-num">{count}<span>/5</span></div>}
+          <div className="prayed-ring-label">{all ? 'All five' : <>prayed<br />today</>}</div>
+        </div>
       </div>
-      </div>
-      <div className="prayed-ring-foot">{all ? 'Alhamdulillah' : 'today'}</div>
+      {all && <div className="prayed-ring-foot">Alhamdulillah</div>}
     </div>
   );
 }
@@ -652,7 +678,7 @@ function PrayersView({ settings, setSettings, prayerData, loading, error, reques
           <div className="prayer-hero-time">{fmtTime12(`${next.at.getHours()}:${next.at.getMinutes()}`)}</div>
           <div className="prayer-hero-countdown">in <strong>{countdown}</strong></div>
         </div>
-        <PrayedRing done={prayed[todayKey] || []} />
+        <PrayedRing done={prayed[todayKey] || []} nextKey={next.tomorrow ? null : next.key} />
       </div>
 
       <div className="day-nav">

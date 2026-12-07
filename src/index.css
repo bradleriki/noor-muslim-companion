@@ -1536,30 +1536,47 @@ body, .app { background: var(--bg); }
 .cm-fab { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 90px); }
 
 /* Prayers tab: next prayer beside today's progress ring */
-.prayer-top { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; margin-bottom: 18px; align-items: stretch; }
+.prayer-top { display: grid; grid-template-columns: 1.08fr 1fr; gap: 12px; margin-bottom: 18px; align-items: stretch; }
 .prayer-top .prayer-now { margin-bottom: 0; padding: 16px 16px 16px; min-width: 0; }
 .prayer-top .prayer-hero-loc { margin-bottom: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.prayer-top .prayer-now-name { font-size: 30px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.prayer-top .prayer-now-name { font-size: 28px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .prayer-top .prayer-now-arabic { font-size: 18px; margin: 0; }
-.prayer-top .prayer-hero-time { font-size: 34px; margin-top: 8px; position: relative; }
+.prayer-top .prayer-hero-time { font-size: 30px; white-space: nowrap; margin-top: 8px; position: relative; }
 .prayer-top .prayer-hero-countdown { margin-top: 8px; }
 .prayer-top .prayer-hero-countdown strong { font-size: 19px; }
-.prayed-ring { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--surface); border-radius: 26px; box-shadow: var(--shadow-soft); padding: 14px 10px 12px; }
-.prayed-ring-dial { position: relative; width: 100%; max-width: 132px; aspect-ratio: 1; }
-.prayed-ring-dial > svg { width: 100%; height: 100%; display: block; }
-.prayed-seg { fill: none; stroke: var(--cream-deep); stroke-width: 9; stroke-linecap: round; transition: stroke 0.3s; }
-.prayed-seg.on { stroke: var(--brand-light); }
-:root[data-theme="dark"] .prayed-seg.on { stroke: var(--accent); }
-.prayed-ring.all .prayed-seg.on { stroke: var(--gold); }
-.prayed-ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.prayed-ring-num { font-family: 'Cormorant Garamond', serif; font-size: 36px; font-weight: 600; color: var(--ink); line-height: 1; }
-.prayed-ring-num span { font-size: 20px; color: var(--ink-faint); }
-.prayed-ring-label { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); margin-top: 4px; }
-.prayed-ring.all .prayed-ring-center svg { color: var(--gold); }
-.prayed-ring-foot { font-size: 12.5px; color: var(--ink-soft); margin-top: 6px; }
+.prayed-ring { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--surface); border-radius: 26px; box-shadow: var(--shadow-soft); padding: 10px 6px; overflow: hidden; }
+.prayed-ring.all { background: radial-gradient(circle at 50% 42%, rgba(212, 184, 122, 0.22), transparent 62%), var(--surface); }
+.prayed-ring-dial { position: relative; width: 100%; max-width: 168px; aspect-ratio: 1; }
+.prayed-ring-dial > svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.prayed-stop-a { stop-color: #2f9a72; }
+.prayed-stop-b { stop-color: #0d3d2e; }
+:root[data-theme="dark"] .prayed-stop-a { stop-color: #c2f0d7; }
+:root[data-theme="dark"] .prayed-stop-b { stop-color: #6cc69a; }
+.prayed-seg { fill: none; stroke: var(--cream-deep); stroke-width: 8; stroke-linecap: round; transition: stroke 0.4s; }
+:root[data-theme="dark"] .prayed-seg { stroke: rgba(255, 255, 255, 0.12); }
+.prayed-seg.on { stroke: url(#prayed-on); }
+.prayed-ring.all .prayed-seg.on { stroke: url(#prayed-gold); }
+.prayed-seg.next { stroke: rgba(176, 141, 71, 0.45); animation: prayed-pulse 2.4s ease-in-out infinite; }
+@keyframes prayed-pulse { 50% { stroke-opacity: 0.45; } }
+.prayed-halo { fill: none; stroke: rgba(212, 184, 122, 0.35); stroke-width: 1; stroke-dasharray: 1 4; }
+.prayed-badge circle { fill: var(--surface); stroke: var(--cream-deep); stroke-width: 1.4; transition: fill 0.4s, stroke 0.4s; }
+:root[data-theme="dark"] .prayed-badge circle { stroke: rgba(255, 255, 255, 0.16); }
+.prayed-badge svg { color: var(--ink-faint); transition: color 0.4s; }
+.prayed-badge.on circle { fill: url(#prayed-on); stroke: none; }
+.prayed-badge.on svg { color: #fff; }
+:root[data-theme="dark"] .prayed-badge.on svg { color: #12291f; }
+.prayed-ring.all .prayed-badge.on circle { fill: url(#prayed-gold); }
+.prayed-ring.all .prayed-badge.on svg { color: #fff; }
+.prayed-badge.next circle { stroke: var(--gold); stroke-width: 1.8; }
+.prayed-badge.next svg { color: var(--gold-deep); }
+@media (prefers-reduced-motion: reduce) { .prayed-seg.next { animation: none; } }
+.prayed-ring-center { position: absolute; inset: 0; padding-top: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.prayed-ring-num { font-family: 'Cormorant Garamond', serif; font-size: 38px; font-weight: 700; color: var(--ink); line-height: 1; }
+.prayed-ring-num span { font-size: 18px; font-weight: 500; color: var(--ink-faint); }
+.prayed-ring-label { font-size: 9.5px; line-height: 1.35; text-align: center; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); margin-top: 3px; }
+.prayed-ring.all .prayed-ring-center > svg { color: var(--gold); }
+.prayed-ring.all .prayed-ring-label { color: var(--gold-deep); }
+.prayed-ring-foot { font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; }
 .prayed-ring.all .prayed-ring-foot { color: var(--gold-deep); font-weight: 600; }
 .mark-all { text-align: center; margin: -10px 0 22px; }
 .mark-all .btn-secondary { display: inline-flex; align-items: center; gap: 6px; }
-:root[data-theme="dark"] .prayed-seg { stroke: rgba(255, 255, 255, 0.13); }
-:root[data-theme="dark"] .prayed-seg.on { stroke: var(--accent); }
-:root[data-theme="dark"] .prayed-ring.all .prayed-seg.on { stroke: var(--gold); }
