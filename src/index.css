@@ -1534,3 +1534,32 @@ body, .app { background: var(--bg); }
 .scan-result { border-radius: 22px; background: var(--surface); box-shadow: var(--shadow-soft); }
 .cm-post { border-radius: 20px; }
 .cm-fab { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 90px); }
+
+/* Prayers tab: next prayer beside today's progress ring */
+.prayer-top { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; margin-bottom: 18px; align-items: stretch; }
+.prayer-top .prayer-now { margin-bottom: 0; padding: 16px 16px 16px; min-width: 0; }
+.prayer-top .prayer-hero-loc { margin-bottom: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prayer-top .prayer-now-name { font-size: 30px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.prayer-top .prayer-now-arabic { font-size: 18px; margin: 0; }
+.prayer-top .prayer-hero-time { font-size: 34px; margin-top: 8px; position: relative; }
+.prayer-top .prayer-hero-countdown { margin-top: 8px; }
+.prayer-top .prayer-hero-countdown strong { font-size: 19px; }
+.prayed-ring { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--surface); border-radius: 26px; box-shadow: var(--shadow-soft); padding: 14px 10px 12px; }
+.prayed-ring-dial { position: relative; width: 100%; max-width: 132px; aspect-ratio: 1; }
+.prayed-ring-dial > svg { width: 100%; height: 100%; display: block; }
+.prayed-seg { fill: none; stroke: var(--cream-deep); stroke-width: 9; stroke-linecap: round; transition: stroke 0.3s; }
+.prayed-seg.on { stroke: var(--brand-light); }
+:root[data-theme="dark"] .prayed-seg.on { stroke: var(--accent); }
+.prayed-ring.all .prayed-seg.on { stroke: var(--gold); }
+.prayed-ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.prayed-ring-num { font-family: 'Cormorant Garamond', serif; font-size: 36px; font-weight: 600; color: var(--ink); line-height: 1; }
+.prayed-ring-num span { font-size: 20px; color: var(--ink-faint); }
+.prayed-ring-label { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); margin-top: 4px; }
+.prayed-ring.all .prayed-ring-center svg { color: var(--gold); }
+.prayed-ring-foot { font-size: 12.5px; color: var(--ink-soft); margin-top: 6px; }
+.prayed-ring.all .prayed-ring-foot { color: var(--gold-deep); font-weight: 600; }
+.mark-all { text-align: center; margin: -10px 0 22px; }
+.mark-all .btn-secondary { display: inline-flex; align-items: center; gap: 6px; }
+:root[data-theme="dark"] .prayed-seg { stroke: rgba(255, 255, 255, 0.13); }
+:root[data-theme="dark"] .prayed-seg.on { stroke: var(--accent); }
+:root[data-theme="dark"] .prayed-ring.all .prayed-seg.on { stroke: var(--gold); }

@@ -517,6 +517,31 @@ function HomeView({ settings, requestLocation, prayerData, nextPrayer, loading, 
 /* =============================================================
    PRAYERS VIEW
    ============================================================= */
+/* Today's five prayers as a ring of five segments, one per prayer. */
+function PrayedRing({ done }) {
+  const r = 46, c = 2 * Math.PI * r, gap = 18;                // gap in degrees between segments
+  const seg = c * (72 - gap) / 360;
+  const all = PRAYERS.every(p => done.includes(p.key));
+  const count = PRAYERS.filter(p => done.includes(p.key)).length;
+  return (
+    <div className={`prayed-ring ${all ? 'all' : ''}`} role="img" aria-label={`${count} of 5 prayers prayed today`}>
+      <div className="prayed-ring-dial">
+      <svg viewBox="0 0 120 120">
+        {PRAYERS.map((p, i) => (
+          <circle key={p.key} cx="60" cy="60" r={r} className={`prayed-seg ${done.includes(p.key) ? 'on' : ''}`}
+            strokeDasharray={`${seg} ${c}`} transform={`rotate(${-90 + i * 72 + gap / 2} 60 60)`} />
+        ))}
+      </svg>
+      <div className="prayed-ring-center">
+        {all ? <Check size={26} strokeWidth={2.6} /> : <div className="prayed-ring-num">{count}<span>/5</span></div>}
+        <div className="prayed-ring-label">{all ? 'All five' : 'prayed'}</div>
+      </div>
+      </div>
+      <div className="prayed-ring-foot">{all ? 'Alhamdulillah' : 'today'}</div>
+    </div>
+  );
+}
+
 function PrayersView({ settings, setSettings, prayerData, loading, error, requestLocation }) {
   const [offset, setOffset] = useState(0);          // days from today
   const [dayData, setDayData] = useState(null);
@@ -617,19 +642,17 @@ function PrayersView({ settings, setSettings, prayerData, loading, error, reques
 
   return (
     <div>
-      <div className="prayer-now prayer-hero">
-        <div className="prayer-hero-loc">
-          <MapPin size={12} /> {settings.locationName || `${loc.lat.toFixed(2)}, ${loc.lon.toFixed(2)}`}
-        </div>
-        <div className="prayer-now-label">{next.tomorrow ? 'Next prayer · tomorrow' : 'Next prayer'}</div>
-        <div className="prayer-hero-row">
-          <div>
-            <div className="prayer-now-name">{next.en}</div>
-            <div className="prayer-now-arabic">{next.arabic}</div>
+      <div className="prayer-top">
+        <div className="prayer-now prayer-hero">
+          <div className="prayer-hero-loc">
+            <MapPin size={12} /> {settings.locationName || `${loc.lat.toFixed(2)}, ${loc.lon.toFixed(2)}`}
           </div>
+          <div className="prayer-now-label">{next.tomorrow ? 'Next · tomorrow' : 'Next prayer'}</div>
+          <div className="prayer-now-name">{next.en} <span className="prayer-now-arabic">{next.arabic}</span></div>
           <div className="prayer-hero-time">{fmtTime12(`${next.at.getHours()}:${next.at.getMinutes()}`)}</div>
+          <div className="prayer-hero-countdown">in <strong>{countdown}</strong></div>
         </div>
-        <div className="prayer-hero-countdown">in <strong>{countdown}</strong></div>
+        <PrayedRing done={prayed[todayKey] || []} />
       </div>
 
       <div className="day-nav">
@@ -689,6 +712,18 @@ function PrayersView({ settings, setSettings, prayerData, loading, error, reques
           })}
         </div>
       )}
+      {dayData && !isFuture && (() => {
+        // Prayers whose time has come (all of them on past days) that aren't ticked yet.
+        const due = PRAYERS.filter(p => offset < 0 || (dayData.timings[p.key] && atTime(today, dayData.timings[p.key]) <= now))
+          .map(p => p.key).filter(k => !done.includes(k));
+        return due.length > 1 ? (
+          <div className="mark-all">
+            <button className="btn-secondary" onClick={() => setPrayed(m => ({ ...m, [dayKey(date)]: [...done, ...due] }))}>
+              <Check size={15} /> Mark {offset < 0 || due.length + done.length === 5 ? 'all' : 'these ' + due.length} as prayed
+            </button>
+          </div>
+        ) : null;
+      })()}
 
       <div className="section-label">Prayer tracker</div>
       <div className="tracker-card">
