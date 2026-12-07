@@ -219,7 +219,7 @@ function applyTheme(choice) {
   const dark = choice === 'dark' || (choice !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', dark ? '#152a23' : '#0d3d2e');
+  if (meta) meta.setAttribute('content', dark ? '#1e3830' : '#0d3d2e');
 }
 function useTheme(choice) {
   useEffect(() => {
