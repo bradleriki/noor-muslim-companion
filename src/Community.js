@@ -548,7 +548,7 @@ function AuthSheet({ onClose, onDone, onGuidelines }) {
               <input type="checkbox" checked={f.agree} onChange={e => set('agree', e.target.checked)} />
               <span>I’ll follow the <button type="button" className="scan-link" onClick={onGuidelines}>community guidelines</button></span>
             </label>
-            <p className="cm-note">Choose a password you’ll remember: it can’t be reset by email.</p>
+            <p className="cm-note">Choose a password you’ll remember: it can’t be reset by email. Your username, name and posts are public. See the <a href={`${API_ORIGIN}/privacy`} target="_blank" rel="noreferrer">privacy policy</a>.</p>
           </>
         )}
         {error && <div className="error">{error}</div>}

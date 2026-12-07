@@ -9,7 +9,8 @@ import ScannerView from './Scanner';
 import { usePlus, PlusSheet, FREE_SCANS_PER_DAY } from './plus';
 import {
   isNative, syncPrayerNotifications, notificationStatus, requestNotificationPermission,
-  openExactAlarmSettings, sendTestNotification, onAppResume, onBackButton, exitApp
+  openExactAlarmSettings, sendTestNotification, onAppResume, onBackButton, exitApp,
+  API_ORIGIN
 } from './native';
 
 const QiblaMap = lazy(() => import('./QiblaMap'));
@@ -882,6 +883,13 @@ function SettingsView({ settings, setSettings, requestLocation }) {
           </div>
           <Globe size={18} color="var(--gold)" />
         </div>
+        <a className="setting-row" href={`${API_ORIGIN}/privacy`} target="_blank" rel="noreferrer">
+          <div>
+            <div className="setting-label">Privacy policy</div>
+            <div className="setting-desc">What Noor stores and where it goes</div>
+          </div>
+          <ChevronRight size={18} color="var(--gold)" />
+        </a>
       </div>
 
       <div className="scan-disclaimer" style={{ marginTop: 20 }}>
