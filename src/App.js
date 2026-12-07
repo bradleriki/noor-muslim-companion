@@ -6,6 +6,7 @@ import {
   Sun, CircleDot, HandHeart, CalendarDays, MoonStar, Star
 } from 'lucide-react';
 import ScannerView from './Scanner';
+import { usePlus, PlusSheet, FREE_SCANS_PER_DAY } from './plus';
 import {
   isNative, syncPrayerNotifications, notificationStatus, requestNotificationPermission,
   openExactAlarmSettings, sendTestNotification, onAppResume, onBackButton, exitApp
@@ -809,6 +810,8 @@ function QiblaView({ settings, requestLocation }) {
    SETTINGS VIEW
    ============================================================= */
 function SettingsView({ settings, setSettings, requestLocation }) {
+  const plus = usePlus();
+  const [plusOpen, setPlusOpen] = useState(false);
   return (
     <div>
       <div className="section-label">Preferences</div>
@@ -848,6 +851,20 @@ function SettingsView({ settings, setSettings, requestLocation }) {
       {isNative
         ? <PrayerNotifications settings={settings} setSettings={setSettings} requestLocation={requestLocation} />
         : <InstallApp />}
+
+      <div className="section-label">Noor Plus</div>
+      <div className="setting-group">
+        <button className="setting-row plus-setting-row" onClick={() => setPlusOpen(true)}>
+          <div>
+            <div className="setting-label">{plus ? 'Noor Plus is active' : 'Noor Plus'}</div>
+            <div className="setting-desc">
+              {plus ? 'Unlimited scans and the full ingredient breakdown' : `Unlimited halal scans (free: ${FREE_SCANS_PER_DAY} a day), ingredient breakdown, history`}
+            </div>
+          </div>
+          <ChevronRight size={18} color="var(--gold)" />
+        </button>
+      </div>
+      {plusOpen && <PlusSheet onClose={() => setPlusOpen(false)} />}
 
       <div className="section-label">About</div>
       <div className="setting-group">
