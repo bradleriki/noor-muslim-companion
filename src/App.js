@@ -214,6 +214,24 @@ function todayVerse() {
 /* =============================================================
    COMPONENT
    ============================================================= */
+/* ---------------- Appearance: light, dark, or follow the phone ---------------- */
+function applyTheme(choice) {
+  const dark = choice === 'dark' || (choice !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#0b1a15' : '#0d3d2e');
+}
+function useTheme(choice) {
+  useEffect(() => {
+    applyTheme(choice);
+    if (choice !== 'system' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const on = () => applyTheme(choice);
+    mq.addEventListener ? mq.addEventListener('change', on) : mq.addListener(on);
+    return () => { mq.removeEventListener ? mq.removeEventListener('change', on) : mq.removeListener(on); };
+  }, [choice]);
+}
+
 export default function App() {
   const [view, setView] = useState(() => {
     // Home-screen shortcuts open a specific tab via ?view=
@@ -230,6 +248,7 @@ export default function App() {
   const [prayerError, setPrayerError] = useState(null);
 
   useEffect(() => { storage.set('settings', settings); }, [settings]);
+  useTheme(settings.theme || 'system');
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
 
   /* ---------------- Android app: prayer notifications, back button ---------------- */
@@ -836,6 +855,20 @@ function SettingsView({ settings, setSettings, requestLocation }) {
 
         <div className="setting-row">
           <div>
+            <div className="setting-label">Appearance</div>
+            <div className="setting-desc">Dark is easier on the eyes at Fajr and Isha</div>
+          </div>
+          <div className="theme-toggle" role="radiogroup" aria-label="Appearance">
+            {[['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([id, label]) => (
+              <button key={id} role="radio" aria-checked={(settings.theme || 'system') === id}
+                className={(settings.theme || 'system') === id ? 'active' : ''}
+                onClick={() => setSettings(s => ({ ...s, theme: id }))}>{label}</button>
+            ))}
+          </div>
+        </div>
+
+        <div className="setting-row">
+          <div>
             <div className="setting-label">Location</div>
             <div className="setting-desc">
               {settings.location
@@ -872,7 +905,7 @@ function SettingsView({ settings, setSettings, requestLocation }) {
         <div className="setting-row">
           <div>
             <div className="setting-label">Noor</div>
-            <div className="setting-desc">v1.4 · Built with care</div>
+            <div className="setting-desc">v1.5 · Built with care</div>
           </div>
           <Sparkles size={18} color="var(--gold)" />
         </div>
@@ -1024,7 +1057,7 @@ function InstallApp() {
             </div>
           </div>
           {installed
-            ? <Check size={18} color="var(--emerald)" />
+            ? <Check size={18} color="var(--accent)" />
             : canPrompt
               ? <button className="btn-secondary" onClick={install}><Download size={12} style={{ verticalAlign: '-1px', marginRight: 6 }} />Install</button>
               : <Smartphone size={18} color="var(--gold)" />}
