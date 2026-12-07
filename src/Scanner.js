@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   Camera, CameraOff, Flashlight, Keyboard, History, ExternalLink, Image as ImageIcon, SwitchCamera, Pencil,
-  ChevronDown, ChevronUp, RefreshCw, ShieldCheck, Trash2, Info, Users, Check, Flag
+  ChevronDown, ChevronUp, RefreshCw, ShieldCheck, Trash2, Info, Users, Check, Flag, Lock
 } from 'lucide-react';
+import { usePlus, canScan, recordScan, useScansLeft, PlusSheet, FREE_SCANS_PER_DAY } from './plus';
 import { findIngredients, verdict, LEVELS, STRICTNESS, INGREDIENTS } from './halalKnowledge';
 import { codeVariants, validGtin, upcEToUpcA } from './barcode';
 import { isNative, API_ORIGIN, nativeScan } from './native';
@@ -121,6 +122,11 @@ export default function ScannerView() {
   const [preferCommunity, setPreferCommunity] = useState(false);
   const [share, setShare] = useState(() => load(SHARE_KEY, true));
   const [shareError, setShareError] = useState(null);
+  // Noor Plus: free users get a few scans a day, the verdict, and Balanced strictness.
+  const plus = usePlus();
+  const scansLeft = useScansLeft();
+  const [plusSheet, setPlusSheet] = useState(null);     // null | 'limit' | 'info'
+  const [limitHit, setLimitHit] = useState(false);
 
   useEffect(() => save(SHARE_KEY, share), [share]);
   useEffect(() => save(STRICT_KEY, strictness), [strictness]);
@@ -162,6 +168,8 @@ export default function ScannerView() {
     const code = String(raw || '').replace(/\D/g, '');
     if (!code) return;
     setBarcode(code);
+    if (!canScan(code)) { setLimitHit(true); setPlusSheet('limit'); return; }
+    setLimitHit(false);
     setLoading(true);
     setError(null);
     setNotFound(null);
@@ -176,9 +184,11 @@ export default function ScannerView() {
       setCommunity(comm);
       if (hit) {
         setProduct({ ...hit.product, code: hit.code, fetchedAt: Date.now() });
+        recordScan(code);
       } else if (manualRef.current[code] || topEntry(comm)) {
         // Not in Open Food Facts, but entered on this phone or by other Noor users.
         setProduct({ code, notInOff: true, fetchedAt: Date.now() });
+        recordScan(code);
       } else {
         setNotFound(code);
       }
@@ -193,7 +203,8 @@ export default function ScannerView() {
   const manualEntry = product ? manual[product.code] : null;
   const communityEntry = topEntry(community);
   const communityName = community ? (community.entries.find(e => e.name) || {}).name : '';
-  const analysis = product ? analyze(product, strictness, manualEntry, communityEntry, preferCommunity, communityName) : null;
+  const effStrictness = plus ? strictness : 'balanced';
+  const analysis = product ? analyze(product, effStrictness, manualEntry, communityEntry, preferCommunity, communityName) : null;
 
   // Record history per lookup, and again when the user enters ingredients.
   useEffect(() => {
@@ -205,20 +216,33 @@ export default function ScannerView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product, manualEntry && manualEntry.at, communityEntry && communityEntry.id]);
 
-  const reset = () => { setProduct(null); setNotFound(null); setError(null); setBarcode(''); setCommunity(null); setShareError(null); };
-  const scanning = mode === 'camera' && !product && !loading && !notFound;
+  const reset = () => { setProduct(null); setNotFound(null); setError(null); setBarcode(''); setCommunity(null); setShareError(null); setLimitHit(false); };
+  const scanning = mode === 'camera' && !product && !loading && !notFound && !limitHit;
 
   return (
     <div className="scanner-stage">
       <div className="section-label" style={{ alignSelf: 'stretch' }}>Halal Check</div>
 
-      {mode === 'camera' && !product && !notFound && (
+      {limitHit && !product && (
+        <div className="scan-result plus-limit">
+          <div className="scan-result-status unknown">Today’s free scans are used</div>
+          <p className="scan-small">
+            You’ve checked {FREE_SCANS_PER_DAY} products today. Free scans start again tomorrow, or scan without limits with Noor Plus.
+          </p>
+          <div className="scan-result-actions">
+            <button className="btn-primary" onClick={() => setPlusSheet('limit')}>Get Noor Plus</button>
+            <button className="btn-secondary" onClick={reset}>OK</button>
+          </div>
+        </div>
+      )}
+
+      {mode === 'camera' && !product && !notFound && !limitHit && (
         isNative
           ? <NativeScanner active={scanning} onDetected={lookup} onManual={() => setMode('manual')} />
           : <CameraScanner active={scanning} onDetected={lookup} onUnavailable={() => setMode('manual')} />
       )}
 
-      {mode === 'manual' && !product && !notFound && (
+      {mode === 'manual' && !product && !notFound && !limitHit && (
         <div className="scanner-frame">
           <div className="scanner-frame-corner tl"></div>
           <div className="scanner-frame-corner tr"></div>
@@ -228,8 +252,13 @@ export default function ScannerView() {
         </div>
       )}
 
-      {!product && !notFound && (
+      {!product && !notFound && !limitHit && (
         <>
+          {!plus && (
+            <button className="plus-quota" onClick={() => setPlusSheet('info')}>
+              {scansLeft} of {FREE_SCANS_PER_DAY} free scans left today · <strong>Unlimited with Noor Plus</strong>
+            </button>
+          )}
           <div className="scan-mode-toggle">
             <button className={mode === 'camera' ? 'active' : ''} onClick={() => { setMode('camera'); setNotFound(null); setError(null); }}>
               <Camera size={14} /> Camera
@@ -294,7 +323,8 @@ export default function ScannerView() {
       )}
 
       {product && analysis && (
-        <ResultCard product={product} analysis={analysis} strictness={strictness}
+        <ResultCard product={product} analysis={analysis} strictness={effStrictness}
+          plus={!!plus} onPlus={() => setPlusSheet('info')}
           manualEntry={manualEntry}
           onSaveManual={(text, forceShare) => enterIngredients(product.code, text, (manualEntry && manualEntry.name) || '', forceShare)}
           onRemoveManual={() => saveManual(product.code, '')}
@@ -305,9 +335,17 @@ export default function ScannerView() {
           onRescan={reset} onRefresh={() => lookup(product.code)} />
       )}
 
-      <StrictnessPicker value={strictness} onChange={setStrictness} />
+      <StrictnessPicker value={effStrictness} onChange={setStrictness} locked={!plus} onPlus={() => setPlusSheet('info')} />
 
-      {history.length > 0 && (
+      {!plus && history.length > 0 && (
+        <div className="scan-history">
+          <button className="plus-locked-row" onClick={() => setPlusSheet('info')}>
+            <History size={14} /> Recent scans ({history.length}) · <Lock size={13} /> <span>Noor Plus</span>
+          </button>
+        </div>
+      )}
+
+      {plus && history.length > 0 && (
         <div className="scan-history">
           <button className="scan-history-toggle" onClick={() => setShowHistory(s => !s)}>
             <History size={14} /> Recent scans ({history.length})
@@ -335,6 +373,8 @@ export default function ScannerView() {
           )}
         </div>
       )}
+
+      {plusSheet && <PlusSheet reason={plusSheet} onClose={() => setPlusSheet(null)} />}
 
       <div className="scan-disclaimer">
         <strong>Important:</strong> This is an automated screening tool and not a halal certification.
@@ -759,7 +799,7 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
 
 /* ---------------- Result ---------------- */
 function ResultCard({
-  product, analysis, strictness, manualEntry, onSaveManual, onRemoveManual,
+  product, analysis, strictness, plus, onPlus, manualEntry, onSaveManual, onRemoveManual,
   community, communityEntry, onVote, onPreferCommunity, share, onShareChange, shareError, onRescan, onRefresh
 }) {
   const { v } = analysis;
@@ -879,11 +919,20 @@ function ResultCard({
         </div>
       )}
 
-      {findings.length > 0 && (
+      {findings.length > 0 && plus && (
         <>
           <div className="scan-subhead">Ingredient breakdown ({findings.length})</div>
           {findings.map(f => <IngredientCard key={f.id} f={f} />)}
         </>
+      )}
+      {findings.length > 0 && !plus && (
+        <button className="plus-teaser" onClick={onPlus}>
+          <Lock size={16} />
+          <span>
+            <strong>{findings.length} ingredient{findings.length > 1 ? 's' : ''} flagged</strong>
+            <small>See which ones and why with Noor Plus</small>
+          </span>
+        </button>
       )}
 
       {analysis.ingredients && (
@@ -1035,8 +1084,17 @@ function IngredientCard({ f }) {
   );
 }
 
-function StrictnessPicker({ value, onChange }) {
+function StrictnessPicker({ value, onChange, locked, onPlus }) {
   const current = STRICTNESS.find(s => s.id === value);
+  if (locked) {
+    return (
+      <div className="scan-strictness">
+        <div className="scan-subhead" style={{ marginTop: 0 }}>How to treat doubtful ingredients</div>
+        <p className="scan-small">Free scans use the <strong>{current?.name}</strong> setting. {current?.desc}</p>
+        <button className="plus-locked-row" onClick={onPlus}><Lock size={13} /> Choose Lenient or Strict with <span>Noor Plus</span></button>
+      </div>
+    );
+  }
   return (
     <div className="scan-strictness">
       <div className="scan-subhead" style={{ marginTop: 0 }}>How to treat doubtful ingredients</div>
