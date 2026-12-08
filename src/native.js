@@ -7,6 +7,24 @@ import { Capacitor } from '@capacitor/core';
 
 export const isNative = Capacitor.isNativePlatform();
 
+/* ---------------- Haptics ----------------
+   In the Android app, navigator.vibrate does nothing, so use the phone's haptic
+   motor through Capacitor. On the web, fall back to navigator.vibrate. */
+let hapticsMod = null;
+const haptics = () => (hapticsMod ||= import('@capacitor/haptics'));
+export function hapticTap() {
+  if (isNative) { haptics().then(({ Haptics, ImpactStyle }) => Haptics.impact({ style: ImpactStyle.Medium })).catch(() => {}); return; }
+  try { navigator.vibrate && navigator.vibrate(25); } catch {}
+}
+export function hapticDone() {
+  if (isNative) { haptics().then(({ Haptics, NotificationType }) => Haptics.notification({ type: NotificationType.Success })).catch(() => {}); return; }
+  try { navigator.vibrate && navigator.vibrate([80, 60, 80]); } catch {}
+}
+export function hapticBuzz(ms) {
+  if (isNative) { haptics().then(({ Haptics }) => Haptics.vibrate({ duration: ms })).catch(() => {}); return; }
+  try { navigator.vibrate && navigator.vibrate(ms); } catch {}
+}
+
 // The app's pages are bundled inside the APK, so the community API must be
 // called on the live site (the Worker allows this origin via CORS).
 export const API_ORIGIN = isNative ? 'https://noor-muslim-companion.bradleriki.workers.dev' : '';

@@ -3,6 +3,7 @@ import {
   ArrowLeft, Check, RotateCcw, Copy, Search, Vibrate, Star, AlarmClock, Sunrise, Sunset, BedDouble, Sparkles,
   Hand, ChevronDown, ChevronsDown, Pointer, ChevronLeft, ChevronRight, Palette, Pencil, X
 } from 'lucide-react';
+import { hapticTap, hapticDone } from './native';
 import {
   NAMES_99, AZKAR, DUAS, SHAHADA, HIJRI_MONTHS, ISLAMIC_EVENTS, toHijri
 } from './islamicContent';
@@ -18,7 +19,6 @@ const save = (k, v) => { try { localStorage.setItem(`noor:${k}`, JSON.stringify(
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch {} };
 
 export const TOOLS = [
   { id: 'azkar', title: 'Azkar', ar: 'أذكار', sub: 'Morning, evening & more' },
@@ -136,7 +136,7 @@ export function AzkarView({ onBack }) {
     const done = rows.filter(x => isDone(x.cat, x.i, x.it)).length;
     const tap = ({ cat, i, it }) => {
       const n = Math.min(it.count, ((counts[cat] || {})[i] || 0) + 1);
-      buzz(n === it.count ? 60 : 8);
+      n === it.count ? hapticDone() : hapticTap();
       setCount(cat, i, n);
     };
     return (
@@ -333,14 +333,14 @@ export function TasbihView({ onBack }) {
       const total = s.total + 1;
       const tgt = s.seq ? AFTER_PRAYER_SEQ[s.seqStep][1] : s.target;
       if (tgt && count >= tgt) {
-        if (s.vibrate) buzz([80, 60, 80]);
+        if (s.vibrate) hapticDone();
         if (s.seq) {
           const last = s.seqStep === AFTER_PRAYER_SEQ.length - 1;
           return { ...s, total, count: last ? count : 0, seqStep: last ? s.seqStep : s.seqStep + 1, seqDone: last };
         }
         return { ...s, total, count: 0, rounds: (s.rounds || 0) + 1 };
       }
-      if (s.vibrate) buzz(12);
+      if (s.vibrate) hapticTap();
       return { ...s, count, total };
     });
   };

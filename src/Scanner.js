@@ -6,7 +6,7 @@ import {
 import { usePlus, canScan, recordScan, useScansLeft, PlusSheet, FREE_SCANS_PER_DAY } from './plus';
 import { findIngredients, verdict, LEVELS, STRICTNESS, INGREDIENTS } from './halalKnowledge';
 import { codeVariants, validGtin, upcEToUpcA } from './barcode';
-import { isNative, API_ORIGIN, nativeScan } from './native';
+import { isNative, API_ORIGIN, nativeScan, hapticBuzz } from './native';
 
 /* =============================================================
    HALAL SCANNER (v1.3)
@@ -674,7 +674,7 @@ function CameraScanner({ active, onDetected, onUnavailable }) {
               last = code;
               if (confirmed && !cancelled) {
                 cancelled = true;
-                if (navigator.vibrate) navigator.vibrate(60);
+                hapticBuzz(60);
                 stop();
                 onDetected(code);
                 return;

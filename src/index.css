@@ -1600,3 +1600,11 @@ body, .app { background: var(--bg); }
 .prayed-ring { background: var(--pattern-soft) center / var(--pattern-size), var(--surface); }
 .prayed-ring.all { background: radial-gradient(circle at 50% 42%, rgba(212, 184, 122, 0.22), transparent 62%), var(--pattern-soft) center / var(--pattern-size), var(--surface); }
 .tracker-card, .dhikr-card, .name-card { background: var(--pattern-soft) 0 0 / var(--pattern-size), var(--surface); }
+
+/* Android app: the page scrolls under a see-through status bar, so keep a
+   green strip (with the header's pattern) behind the clock and icons. */
+.app::before {
+  content: ''; position: fixed; top: 0; left: 0; right: 0; z-index: 25; pointer-events: none;
+  height: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  background: var(--brand) var(--pattern) 0 0 / 56px;
+}
