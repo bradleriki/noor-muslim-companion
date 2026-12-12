@@ -25,6 +25,45 @@ export function hapticBuzz(ms) {
   try { navigator.vibrate && navigator.vibrate(ms); } catch {}
 }
 
+/* ---------------- Speech ----------------
+   Reads a dhikr aloud in Arabic. The Android app's WebView has no speechSynthesis,
+   so it uses the phone's text-to-speech engine through Capacitor. Each call cuts
+   off the one before, so fast taps stay in step with the beads. */
+let ttsMod = null;
+const tts = () => (ttsMod ||= import('@capacitor-community/text-to-speech'));
+export function speak(text, lang = 'ar-SA') {
+  if (!text) return;
+  if (isNative) {
+    tts().then(({ TextToSpeech }) => TextToSpeech.speak({ text, lang, rate: 0.9, queueStrategy: 0 })).catch(() => {});
+    return;
+  }
+  try {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang; u.rate = 0.9;
+    const base = lang.split('-')[0];
+    const voice = synth.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith(base));
+    if (voice) u.voice = voice;
+    synth.speak(u);
+  } catch {}
+}
+/* Whether this device can speak the language at all (false when no Arabic voice). */
+export async function canSpeak(lang = 'ar-SA') {
+  if (isNative) {
+    try { const { TextToSpeech } = await tts(); return (await TextToSpeech.isLanguageSupported({ lang })).supported; } catch { return false; }
+  }
+  const synth = window.speechSynthesis;
+  if (!synth) return false;
+  let voices = synth.getVoices();
+  if (!voices.length) voices = await new Promise(r => { const t = setTimeout(() => r(synth.getVoices()), 1500); synth.onvoiceschanged = () => { clearTimeout(t); r(synth.getVoices()); }; });
+  return voices.some(v => v.lang && v.lang.toLowerCase().startsWith(lang.split('-')[0]));
+}
+export function openVoiceInstall() {
+  if (isNative) tts().then(({ TextToSpeech }) => TextToSpeech.openInstall()).catch(() => {});
+}
+
 // The app's pages are bundled inside the APK, so the community API must be
 // called on the live site (the Worker allows this origin via CORS).
 export const API_ORIGIN = isNative ? 'https://noor-muslim-companion.bradleriki.workers.dev' : '';
