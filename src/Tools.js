@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, Check, RotateCcw, Copy, Search, Vibrate, Star, AlarmClock, Sunrise, Sunset, BedDouble, Sparkles,
+  ArrowLeft, Check, RotateCcw, Copy, Search, Vibrate, Volume2, VolumeX, Star, AlarmClock, Sunrise, Sunset, BedDouble, Sparkles,
   Hand, ChevronDown, ChevronsDown, Pointer, ChevronLeft, ChevronRight, Palette, Pencil, X
 } from 'lucide-react';
+import { hapticTap, hapticDone, speak, canSpeak, openVoiceInstall, isNative } from './native';
 import {
   NAMES_99, AZKAR, DUAS, SHAHADA, HIJRI_MONTHS, ISLAMIC_EVENTS, toHijri
 } from './islamicContent';
@@ -18,7 +19,6 @@ const save = (k, v) => { try { localStorage.setItem(`noor:${k}`, JSON.stringify(
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch {} };
 
 export const TOOLS = [
   { id: 'azkar', title: 'Azkar', ar: 'أذكار', sub: 'Morning, evening & more' },
@@ -136,7 +136,7 @@ export function AzkarView({ onBack }) {
     const done = rows.filter(x => isDone(x.cat, x.i, x.it)).length;
     const tap = ({ cat, i, it }) => {
       const n = Math.min(it.count, ((counts[cat] || {})[i] || 0) + 1);
-      buzz(n === it.count ? 60 : 8);
+      n === it.count ? hapticDone() : hapticTap();
       setCount(cat, i, n);
     };
     return (
@@ -314,7 +314,7 @@ function Beads({ count, size, theme, onCount, done }) {
 
 export function TasbihView({ onBack }) {
   const [state, setState] = useState(() => ({
-    phrase: 0, target: 33, count: 0, total: 0, rounds: 0, seq: false, seqStep: 0, vibrate: true, theme: 'onyx', customs: [],
+    phrase: 0, target: 33, count: 0, total: 0, rounds: 0, seq: false, seqStep: 0, vibrate: true, sound: true, theme: 'onyx', customs: [],
     ...load('tasbih', {})
   }));
   useEffect(() => { save('tasbih', state); }, [state]);
@@ -327,20 +327,33 @@ export function TasbihView({ onBack }) {
   const phrase = list[phraseIdx];
   const seqDone = state.seq && state.seqDone;
 
+  const [noVoice, setNoVoice] = useState(false);
+  useEffect(() => {
+    if (!state.sound) { setNoVoice(false); return; }
+    let live = true;
+    canSpeak('ar-SA').then(ok => { if (live) setNoVoice(!ok); });
+    return () => { live = false; };
+  }, [state.sound]);
+
   const tap = () => {
+    if (state.sound && !seqDone) {
+      // Speak the dhikr being counted (in the 33·33·34 sequence, the current step's).
+      const say = phrase.ar ? phrase.ar : phrase.en;
+      speak(say, phrase.ar ? 'ar-SA' : 'en-GB');
+    }
     setState(s => {
       const count = s.count + 1;
       const total = s.total + 1;
       const tgt = s.seq ? AFTER_PRAYER_SEQ[s.seqStep][1] : s.target;
       if (tgt && count >= tgt) {
-        if (s.vibrate) buzz([80, 60, 80]);
+        if (s.vibrate) hapticDone();
         if (s.seq) {
           const last = s.seqStep === AFTER_PRAYER_SEQ.length - 1;
           return { ...s, total, count: last ? count : 0, seqStep: last ? s.seqStep : s.seqStep + 1, seqDone: last };
         }
         return { ...s, total, count: 0, rounds: (s.rounds || 0) + 1 };
       }
-      if (s.vibrate) buzz(12);
+      if (s.vibrate) hapticTap();
       return { ...s, count, total };
     });
   };
@@ -359,8 +372,17 @@ export function TasbihView({ onBack }) {
           <button className="tool-icon-btn" onClick={reset} aria-label="Reset count"><RotateCcw size={17} /></button>
           <button className={`tool-icon-btn ${state.vibrate ? 'on' : ''}`} onClick={() => setState(s => ({ ...s, vibrate: !s.vibrate }))}
             aria-pressed={state.vibrate} aria-label={`Vibrate ${state.vibrate ? 'on' : 'off'}`}><Vibrate size={17} /></button>
+          <button className={`tool-icon-btn ${state.sound ? 'on' : ''}`} onClick={() => setState(s => ({ ...s, sound: !s.sound }))}
+            aria-pressed={state.sound} aria-label={`Speak dhikr ${state.sound ? 'on' : 'off'}`}>{state.sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button>
         </div>
       </div>
+
+      {state.sound && noVoice && (
+        <div className="tasbih-voice-note">
+          No Arabic voice on this {isNative ? 'phone' : 'device'} yet, so the dhikr can’t be read aloud.
+          {isNative && <button onClick={openVoiceInstall}>Install voice</button>}
+        </div>
+      )}
 
       <div className="tool-chips">
         <button className={!state.seq ? 'active' : ''} onClick={() => setState(s => ({ ...s, seq: false, seqDone: false, count: 0, rounds: 0 }))}>Free dhikr</button>
