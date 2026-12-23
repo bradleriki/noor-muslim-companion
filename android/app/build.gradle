@@ -27,17 +27,27 @@ android {
     }
     signingConfigs {
         // Test builds are signed with a key committed to the repo, so updates install over each other.
-        // Play Store builds will use a private upload key instead.
         noorTest {
             storeFile file('noor-test.keystore')
             storePassword 'noor-test'
             keyAlias 'noor-test'
             keyPassword 'noor-test'
         }
+        // Play Store builds: the private upload key. It is never committed. The
+        // "Android Play release" workflow writes it from GitHub secrets and passes
+        // these four values in as environment variables.
+        if (System.getenv('NOOR_UPLOAD_STORE_FILE')) {
+            noorUpload {
+                storeFile file(System.getenv('NOOR_UPLOAD_STORE_FILE'))
+                storePassword System.getenv('NOOR_UPLOAD_STORE_PASSWORD')
+                keyAlias System.getenv('NOOR_UPLOAD_KEY_ALIAS')
+                keyPassword System.getenv('NOOR_UPLOAD_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.noorTest
+            signingConfig System.getenv('NOOR_UPLOAD_STORE_FILE') ? signingConfigs.noorUpload : signingConfigs.noorTest
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
