@@ -984,6 +984,13 @@ function SettingsView({ settings, setSettings, requestLocation }) {
           </div>
           <ChevronRight size={18} color="var(--gold)" />
         </a>
+        <a className="setting-row" href={`${API_ORIGIN}/terms`} target="_blank" rel="noreferrer">
+          <div>
+            <div className="setting-label">Terms of use</div>
+            <div className="setting-desc">The rules for using Noor and Ummah</div>
+          </div>
+          <ChevronRight size={18} color="var(--gold)" />
+        </a>
       </div>
 
       <div className="scan-disclaimer" style={{ marginTop: 20 }}>
