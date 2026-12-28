@@ -109,9 +109,9 @@ async function castVote(env, code, device, entryId, kind) {
   await env.DB.batch(stmts);
 }
 
-async function handleApi(request, env, url) {
+async function handleApi(request, env, url, ctx) {
   if (!url.pathname.startsWith('/api/community/')) {
-    const social = await handleSocial(request, env, url);
+    const social = await handleSocial(request, env, url, ctx);
     return social || json({ error: 'Not found' }, 404);
   }
   const m = url.pathname.match(/^\/api\/community\/(\d{6,14})(\/vote)?\/?$/);
@@ -170,12 +170,12 @@ function withCors(response, request) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
       if (request.method === 'OPTIONS') return withCors(new Response(null, { status: 204 }), request);
       try {
-        return withCors(await handleApi(request, env, url), request);
+        return withCors(await handleApi(request, env, url, ctx), request);
       } catch (e) {
         console.error('api error', e && e.stack);
         return withCors(json({ error: 'Server error' }, 500), request);

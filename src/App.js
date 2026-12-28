@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import ScannerView from './Scanner';
 import { usePlus, PlusSheet, FREE_SCANS_PER_DAY } from './plus';
+import { computePrayerTimes } from './prayerTimes';
 import {
   isNative, syncPrayerNotifications, notificationStatus, requestNotificationPermission,
   openExactAlarmSettings, sendTestNotification, onAppResume, onBackButton, exitApp,
@@ -78,19 +79,29 @@ function getCachedDay(lat, lon, method, date) {
   return month ? month[date.getDate() - 1] || null : null;
 }
 
-// Prayer times for the next `days` days from the monthly cache, as Date objects.
-function upcomingPrayers(lat, lon, method, days = 10) {
+// How far ahead prayer alerts are scheduled. Opening the app moves the window on;
+// a reminder near the end asks the user to open Noor so alerts never stop silently.
+const ALERT_DAYS = 30;
+
+// Prayer times for the next `days` days, as Date objects. Days in the Aladhan
+// monthly cache use those times (the ones shown in the app); days outside it are
+// worked out on the phone, so alerts keep going offline.
+function upcomingPrayers(lat, lon, method, days = ALERT_DAYS) {
   const out = [];
   const start = new Date();
   for (let i = 0; i < days; i++) {
     const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
     const day = getCachedDay(lat, lon, method, date);
-    if (!day) continue;
+    let computed = null;
     for (const p of PRAYERS) {
-      const t = day.timings && day.timings[p.key];
-      if (!t) continue;
-      const [h, m] = t.split(':').map(Number);
-      out.push({ ...p, at: new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, m) });
+      const t = day && day.timings && day.timings[p.key];
+      if (t) {
+        const [h, m] = t.split(':').map(Number);
+        out.push({ ...p, at: new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, m) });
+      } else {
+        if (!computed) computed = computePrayerTimes(lat, lon, method, date);
+        if (computed[p.key]) out.push({ ...p, at: computed[p.key] });
+      }
     }
   }
   return out;

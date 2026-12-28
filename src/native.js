@@ -108,6 +108,10 @@ export async function nativeScan(onStatus = () => {}) {
 
 /* ---------------- Prayer-time notifications ---------------- */
 const CHANNEL = 'prayer-times';
+// 30 days of five prayers. Android allows an app up to 500 pending alarms;
+// the plugin re-creates them after the phone restarts.
+const MAX_PRAYER_ALERTS = 150;
+const KEEP_ALERTS_ID = 7;
 
 async function notifications() {
   return (await import('@capacitor/local-notifications')).LocalNotifications;
@@ -160,7 +164,7 @@ export async function syncPrayerNotifications(prayers, enabled) {
   const now = Date.now() + 30000;
   const list = prayers
     .filter(p => p.at.getTime() > now)
-    .slice(0, 60)
+    .slice(0, MAX_PRAYER_ALERTS)
     .map(p => ({
       id: Math.floor(p.at.getTime() / 60000) % 2000000000,
       title: `${p.en} · ${p.arabic}`,
@@ -171,6 +175,21 @@ export async function syncPrayerNotifications(prayers, enabled) {
       schedule: { at: p.at, allowWhileIdle: true },
       extra: { view: 'prayers' }
     }));
+  // A day before the last scheduled alert, ask the user to open Noor so the
+  // schedule moves on. Opening the app replaces this reminder with a later one.
+  if (list.length > 10) {
+    const last = list[list.length - 1].schedule.at.getTime();
+    list.push({
+      id: KEEP_ALERTS_ID,
+      title: 'Noor · نور',
+      body: 'Open Noor to keep your prayer alerts coming.',
+      channelId: CHANNEL,
+      smallIcon: 'ic_stat_noor',
+      iconColor: '#b08d47',
+      schedule: { at: new Date(last - 24 * 3600 * 1000), allowWhileIdle: true },
+      extra: { view: 'prayers' }
+    });
+  }
   if (list.length) await LN.schedule({ notifications: list });
   return list.length;
 }

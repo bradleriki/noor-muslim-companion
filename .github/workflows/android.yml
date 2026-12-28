@@ -1,10 +1,14 @@
 # Builds the Android app (Capacitor) and publishes the APK as the "android-test" pre-release:
 # https://github.com/bradleriki/noor-muslim-companion/releases/tag/android-test
+# Pull requests are built to check them, but nothing is published.
+# The signed bundle for Google Play comes from the separate "Android Play release" workflow.
 name: Android app
 
 on:
   push:
     branches: [main, 'feature/android**']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -44,6 +48,7 @@ jobs:
           } 2>&1 | tee build.log
 
       - name: Publish test release
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

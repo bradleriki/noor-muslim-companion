@@ -1,0 +1,25 @@
+# Compares the prayer times worked out on the phone (adhan-js) with Aladhan's,
+# the times the app shows, for 10 cities and every calculation method.
+# Fails if any prayer differs by more than 2 minutes, and lists the differences.
+# Run it by hand from the Actions tab: Aladhan often rate-limits GitHub's shared
+# servers, so it can fail with "API rate limit exceeded" before comparing anything.
+name: Prayer times check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Compare with Aladhan
+        env:
+          CI: 'true'
+          ALADHAN_CHECK: '1'
+        run: npx react-scripts test --watchAll=false src/prayerTimes

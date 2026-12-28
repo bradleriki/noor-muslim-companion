@@ -1,4 +1,5 @@
-import { cleanText, validUsername, hasBlockedWords } from '../worker/social';
+import { cleanText, validUsername, hasBlockedWords, holdsPhoto } from '../worker/social';
+import { alertsEnabled } from '../worker/alerts';
 import { timeAgo } from './Community';
 
 test('usernames', () => {
@@ -28,4 +29,19 @@ test('time ago', () => {
   expect(timeAgo(now - 5 * 60e3, now)).toBe('5m');
   expect(timeAgo(now - 3 * 3600e3, now)).toBe('3h');
   expect(timeAgo(now - 2 * 864e5, now)).toBe('2d');
+});
+
+test('photos from accounts under 7 days old are held, except for moderators', () => {
+  const now = Date.UTC(2027, 0, 10);
+  const day = 864e5;
+  expect(holdsPhoto({ created_at: now - 2 * day }, now)).toBe(true);
+  expect(holdsPhoto({ created_at: now - 8 * day }, now)).toBe(false);
+  expect(holdsPhoto({ created_at: now - 2 * day, is_admin: 1 }, now)).toBe(false);
+});
+
+test('moderator alerts are off until a destination is set', () => {
+  expect(alertsEnabled({})).toBe(false);
+  expect(alertsEnabled({ RESEND_API_KEY: 'k' })).toBe(false);
+  expect(alertsEnabled({ RESEND_API_KEY: 'k', ALERT_EMAIL: 'a@example.com' })).toBe(true);
+  expect(alertsEnabled({ ALERT_NTFY_URL: 'https://ntfy.sh/x' })).toBe(true);
 });
