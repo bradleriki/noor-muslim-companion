@@ -24,6 +24,19 @@ const getJson = url => new Promise((resolve, reject) => {
 });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Aladhan rate-limits bursts, so wait between calls and retry a few times.
+async function getMonth(url) {
+  let last;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await sleep(attempt ? 5000 * attempt : 1000);
+    try {
+      last = await getJson(url);
+      if (Array.isArray(last.data)) return last.data;
+    } catch (e) { last = String(e); }
+  }
+  throw new Error(`Aladhan gave no calendar for ${url}: ${JSON.stringify(last).slice(0, 300)}`);
+}
+
 const run = process.env.ALADHAN_CHECK === '1' ? test : test.skip;
 
 run('on-device times match Aladhan within 2 minutes', async () => {
@@ -31,8 +44,7 @@ run('on-device times match Aladhan within 2 minutes', async () => {
   for (const [name, lat, lon] of CITIES) {
     for (const method of METHODS) {
       const url = `https://api.aladhan.com/v1/calendar/2027/2?latitude=${lat}&longitude=${lon}&method=${method}`;
-      const { data } = await getJson(url);
-      await sleep(250);
+      const data = await getMonth(url);
       for (const day of data) {
         const [dd, mm, yyyy] = day.date.gregorian.date.split('-').map(Number);
         const local = computePrayerTimes(lat, lon, method, new Date(yyyy, mm - 1, dd));
@@ -48,4 +60,4 @@ run('on-device times match Aladhan within 2 minutes', async () => {
   }
   if (worst.length) console.log(worst.slice(0, 50).join('\n'));
   expect(worst).toEqual([]);
-}, 600000);
+}, 1800000);
