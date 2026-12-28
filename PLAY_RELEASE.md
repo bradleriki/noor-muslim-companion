@@ -2,36 +2,28 @@
 
 Steps that only the owner of this repository can do, in order. Each takes a few minutes.
 
-## 1. Make the Play upload key (once, on your PC)
+## 1. Save the Play upload key as GitHub secrets
 
-Google Play needs every app bundle signed with your own upload key. It never goes in this repo.
+Google Play needs every app bundle signed with your own upload key, which never goes in this repo. Once the key file exists on your PC:
 
-1. Install Java if `keytool` isn't found (Temurin 21 from adoptium.net, or the one inside Android Studio).
-2. In PowerShell, in a folder you back up:
-
-   ```powershell
-   keytool -genkeypair -v -keystore noor-upload.jks -alias noor-upload -keyalg RSA -keysize 2048 -validity 10000
-   ```
-
-   Choose a strong password and write it down. Keep `noor-upload.jks` and the password somewhere safe outside this repo.
-3. Copy the key as text:
+1. Copy it as text in PowerShell, in the folder that holds it (use your file's name):
 
    ```powershell
    [Convert]::ToBase64String([IO.File]::ReadAllBytes("noor-upload.jks")) | Set-Clipboard
    ```
 
-4. On GitHub: this repo, **Settings > Secrets and variables > Actions > New repository secret**. Add four secrets:
+2. On GitHub: this repo, **Settings > Secrets and variables > Actions > New repository secret**. Add four secrets:
 
    | Name | Value |
    |---|---|
-   | `NOOR_UPLOAD_KEYSTORE_BASE64` | the text you just copied |
+   | `NOOR_UPLOAD_KEYSTORE_B64` | the text you just copied |
    | `NOOR_UPLOAD_STORE_PASSWORD` | the keystore password |
-   | `NOOR_UPLOAD_KEY_ALIAS` | `noor-upload` |
-   | `NOOR_UPLOAD_KEY_PASSWORD` | the key password (the same one, unless you chose another) |
+   | `NOOR_UPLOAD_KEY_ALIAS` | the key's alias |
+   | `NOOR_UPLOAD_KEY_PASSWORD` | the key's password |
 
-From the next build, the **Android app** workflow also makes `app-release.aab`. Download it from the workflow run's **Artifacts** and upload it in Play Console. Turn on Play App Signing when Play Console offers it, so Google can reset the upload key if it's ever lost.
+3. Run **Actions > Android Play release > Run workflow**, then download the `.aab` from the run's **Artifacts** and upload it in Play Console. Turn on Play App Signing when Play Console offers it, so Google can reset the upload key if it's ever lost.
 
-The test APK on the `android-test` release is still signed with the test key, so testers who sideload it can keep updating.
+Keep the key file and its passwords backed up outside this repo. The test APK on the `android-test` release is still signed with the test key, so testers who sideload it can keep updating.
 
 ## 2. Moderator alerts for Ummah
 
