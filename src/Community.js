@@ -162,7 +162,11 @@ export default function CommunityView() {
       )}
       {sheet && sheet.type === 'guidelines' && <GuidelinesSheet onClose={() => setSheet(sheet.back || null)} />}
       {sheet && sheet.type === 'compose' && (
-        <ComposeSheet onClose={() => setSheet(null)} onPosted={p => { setSheet(null); say('Posted'); if (sheet.onPosted) sheet.onPosted(p); }} />
+        <ComposeSheet onClose={() => setSheet(null)} onPosted={(p, held) => {
+          setSheet(null);
+          say(held ? 'Thanks! Photos from new accounts appear once a moderator approves them.' : 'Posted');
+          if (p && sheet.onPosted) sheet.onPosted(p);
+        }} />
       )}
       {sheet && sheet.type === 'report' && (
         <ReportSheet target={sheet.target} onClose={() => setSheet(null)} onDone={() => { setSheet(null); say('Thank you. A moderator will review it.'); }} />
@@ -610,7 +614,7 @@ function ComposeSheet({ onClose, onPosted }) {
     form.set('topic', topic);
     if (photo) form.set('image', photo.blob, 'photo.jpg');
     api('/posts', { method: 'POST', form })
-      .then(d => onPosted(d.post))
+      .then(d => onPosted(d.post, !!d.held))
       .catch(e => setError(e.message))
       .finally(() => setBusy(false));
   };
@@ -665,6 +669,10 @@ function ReportSheet({ target, onClose, onDone }) {
 }
 
 /* ---------------- Moderation (admins) ---------------- */
+// A photo held because its account is new shows up in the queue as a 'new-photo' report.
+const isNewPhoto = it => it.reasons.length === 1 && it.reasons[0] === 'new-photo';
+const reportCount = it => it.count - (it.reasons.includes('new-photo') ? 1 : 0);
+
 function AdminView({ ctx }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState(null);
@@ -682,14 +690,14 @@ function AdminView({ ctx }) {
         <button className="tool-back" onClick={ctx.pop} aria-label="Back"><ArrowLeft size={18} /></button>
         <div className="cm-bar-title">Moderation</div>
       </div>
-      <p className="cm-note">Reports waiting for review. Posts and comments reported by 3 or more people are already hidden until you decide.</p>
+      <p className="cm-note">Reports waiting for review. Posts and comments reported by 3 or more people are already hidden until you decide, and so are photos from accounts less than a week old.</p>
       {error && <div className="error">{error}</div>}
       {items && items.length === 0 && <div className="cm-empty">Nothing to review. Alhamdulillah.</div>}
       {items && items.map(it => (
         <div key={`${it.kind}${it.id}`} className="cm-report">
           <div className="cm-report-head">
             <span className="cm-topic">{it.kind}</span>
-            <span>{it.count} report{it.count > 1 ? 's' : ''}: {it.reasons.join(', ')}</span>
+            <span>{isNewPhoto(it) ? 'Photo from a new account, waiting for approval' : `${reportCount(it)} report${reportCount(it) > 1 ? 's' : ''}: ${it.reasons.filter(r => r !== 'new-photo').join(', ')}`}</span>
             {it.target.hidden === 1 && <span className="cm-held">hidden</span>}
           </div>
           <div className="cm-report-author">
@@ -698,7 +706,7 @@ function AdminView({ ctx }) {
           {it.target.text && <div className="cm-text" dir="auto">{it.target.text}</div>}
           {it.target.image && <img className="cm-report-img" src={it.target.image} alt="Reported" />}
           <div className="cm-report-actions">
-            <button className="btn-secondary" onClick={() => act(it, 'dismiss')}>Keep</button>
+            <button className="btn-secondary" onClick={() => act(it, 'dismiss')}>{isNewPhoto(it) ? 'Approve' : 'Keep'}</button>
             {it.kind !== 'user' && <button className="btn-secondary danger" onClick={() => act(it, 'remove')}>Remove</button>}
             {it.target.author.banned
               ? <button className="btn-secondary" onClick={() => act(it, 'unban')}>Unsuspend</button>

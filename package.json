@@ -10,6 +10,7 @@
     "@capacitor/core": "^9.1.0",
     "@capacitor/haptics": "^9.0.0",
     "@capacitor/local-notifications": "^9.0.0",
+    "adhan": "^4.4.6",
     "barcode-detector": "^3.2.5",
     "d3-geo": "^3.1.2",
     "lucide-react": "^0.344.0",

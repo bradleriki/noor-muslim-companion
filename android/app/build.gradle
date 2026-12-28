@@ -34,10 +34,20 @@ android {
             keyAlias 'noor-test'
             keyPassword 'noor-test'
         }
+        // The Play upload key never lives in the repo: CI writes it to a temporary file
+        // from GitHub secrets and passes its path and passwords through these variables.
+        if (System.getenv('NOOR_UPLOAD_KEYSTORE')) {
+            playUpload {
+                storeFile file(System.getenv('NOOR_UPLOAD_KEYSTORE'))
+                storePassword System.getenv('NOOR_UPLOAD_STORE_PASSWORD')
+                keyAlias System.getenv('NOOR_UPLOAD_KEY_ALIAS')
+                keyPassword System.getenv('NOOR_UPLOAD_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.noorTest
+            signingConfig System.getenv('NOOR_UPLOAD_KEYSTORE') ? signingConfigs.playUpload : signingConfigs.noorTest
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

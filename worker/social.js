@@ -22,9 +22,15 @@
    hashes. IP addresses are never stored, only hashed into rate-limit counters.
    ============================================================= */
 
+import { queueAlert } from './alerts.js';
+
 export const TOPICS = ['reminder', 'quran', 'dua', 'hadith', 'question', 'halal', 'ramadan', 'general'];
 export const REPORT_REASONS = ['spam', 'offensive', 'harassment', 'misinformation', 'inappropriate', 'other'];
 const HOLD_AFTER_REPORTS = 3;            // distinct reporters before a post or comment is held for review
+const NEW_ACCOUNT_DAYS = 7;              // photos from accounts younger than this wait for a moderator
+export const NEW_PHOTO_REASON = 'new-photo';
+export const holdsPhoto = (user, now = Date.now()) =>
+  !user.is_admin && now - Number(user.created_at || 0) < NEW_ACCOUNT_DAYS * 24 * 3600 * 1000;
 const SESSION_DAYS = 90;
 const MAX_POST = 1000;
 const MAX_COMMENT = 500;
@@ -204,7 +210,7 @@ async function commentsFor(env, postId, me) {
   }));
 }
 
-async function createPost(env, request, me, origin) {
+async function createPost(env, request, me, origin, ctx) {
   let form;
   try { form = await request.formData(); } catch { return fail(400, 'Bad form'); }
   const text = cleanText(form.get('text'), MAX_POST);
@@ -223,9 +229,19 @@ async function createPost(env, request, me, origin) {
     key = `p/${me.id}/${Date.now().toString(36)}${randomHex(6)}.${kind[0]}`;
     await env.IMAGES.put(key, bytes, { httpMetadata: { contentType: kind[1] } });
   }
+  // A photo from a new account waits in the moderation queue until it's approved.
+  const held = !!key && holdsPhoto(me);
   const row = await env.DB.prepare(
-    'INSERT INTO posts (user_id, topic, text, image_key, created_at) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id'
-  ).bind(me.id, topic, text, key, Date.now()).first();
+    'INSERT INTO posts (user_id, topic, text, image_key, hidden, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id'
+  ).bind(me.id, topic, text, key, held ? 1 : 0, Date.now()).first();
+  if (held) {
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO reports (kind, target_id, reporter_id, reason, created_at) VALUES (?1, ?2, 0, ?3, ?4)'
+    ).bind('post', row.id, NEW_PHOTO_REASON, Date.now()).run();
+    queueAlert(env, ctx, 'Noor: a photo is waiting for approval',
+      `@${me.username} (a new account) posted a photo. It stays hidden until a moderator approves it.\n\n${text ? `Text: ${text.slice(0, 300)}\n\n` : ''}Open Ummah, then Moderation, to review it.`);
+    return json({ post: null, held: true });
+  }
   return json({ post: await getPost(env, row.id, me, origin) });
 }
 
@@ -290,7 +306,7 @@ async function deleteAccount(env, userId) {
 }
 
 /* ---------------- moderation ---------------- */
-async function report(env, me, body) {
+async function report(env, me, body, ctx) {
   const kind = body.kind;
   let id = Number(body.id);
   if (kind === 'user' && !Number.isInteger(id) && validUsername(body.username)) {
@@ -305,13 +321,20 @@ async function report(env, me, body) {
   const ins = await env.DB.prepare(
     'INSERT OR IGNORE INTO reports (kind, target_id, reporter_id, reason, created_at) VALUES (?1, ?2, ?3, ?4, ?5)'
   ).bind(kind, id, me.id, reason, Date.now()).run();
+  let heldNow = false;
   if (ins.meta.changes && kind !== 'user') {
     const table = kind === 'post' ? 'posts' : 'comments';
-    await env.DB.prepare(
+    const after = await env.DB.prepare(
       `UPDATE ${table} SET reports = reports + 1,
          hidden = CASE WHEN hidden = 0 AND reports + 1 >= ?2 THEN 1 ELSE hidden END
-       WHERE id = ?1`
-    ).bind(id, HOLD_AFTER_REPORTS).run();
+       WHERE id = ?1 RETURNING reports, hidden`
+    ).bind(id, HOLD_AFTER_REPORTS).first();
+    heldNow = !!after && after.hidden === 1 && after.reports === HOLD_AFTER_REPORTS;
+  }
+  if (ins.meta.changes) {
+    queueAlert(env, ctx,
+      heldNow ? `Noor: a ${kind} was hidden after ${HOLD_AFTER_REPORTS} reports` : `Noor: a ${kind} was reported`,
+      `@${me.username} reported a ${kind} as "${reason}".${heldNow ? ` It's now hidden until a moderator decides.` : ''}\n\nOpen Ummah, then Moderation, to review it.`);
   }
   return json({ ok: true });
 }
@@ -390,7 +413,7 @@ async function adminAction(env, body) {
 }
 
 /* ---------------- router ---------------- */
-export async function handleSocial(request, env, url) {
+export async function handleSocial(request, env, url, ctx) {
   const path = url.pathname.replace(/\/+$/, '');
   const method = request.method;
   const origin = url.origin;
@@ -472,7 +495,7 @@ export async function handleSocial(request, env, url) {
 
   if (path === '/api/posts' && method === 'POST') {
     if (needMe()) return needMe();
-    return createPost(env, request, me, origin);
+    return createPost(env, request, me, origin, ctx);
   }
 
   m = path.match(/^\/api\/posts\/(\d+)$/);
@@ -565,7 +588,7 @@ export async function handleSocial(request, env, url) {
 
   if (path === '/api/report' && method === 'POST') {
     if (needMe()) return needMe();
-    return report(env, me, await readJson(request));
+    return report(env, me, await readJson(request), ctx);
   }
 
   if (path.startsWith('/api/admin/')) {
